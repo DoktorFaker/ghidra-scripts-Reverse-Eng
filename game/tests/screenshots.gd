@@ -10,6 +10,9 @@ const SHOTS := [
 	["04_courtyard", 69.2, 0.0],
 	["05_chase", 103.5, 100.6],
 	["06_basement", 136.0, 0.0],
+	["07_garden", 186.5, 0.0],
+	["08_bike", 216.0, 0.0],
+	["09_boathouse", 251.0, 0.0],
 ]
 
 func _ready() -> void:
@@ -30,7 +33,12 @@ func _ready() -> void:
 		main.chapter.searchlight.paused = true
 		main.chapter.searchlight.aim_x = 74.0 * M
 		main.checkpoint_i = 0
+		main.finished = false
+		main.bike_chase_started = true
 		main.player.respawn(Vector2(s[1] * M, -0.1 * M))
+		if s[0] == "08_bike":
+			main.chapter.bike.position = Vector2((s[1] - 0.3) * M, 0)
+			main.player.mount(main.chapter.bike)
 		if s[2] > 0.0:
 			main.chase_started = true
 			main.bellhop.wait_at(Vector2(s[2] * M, 0))

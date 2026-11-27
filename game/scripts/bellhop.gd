@@ -135,6 +135,7 @@ func _animate(delta: float) -> void:
 		_tinkle_t -= delta
 		if _tinkle_t <= 0.0 and _tinkle.stream != null:
 			_tinkle_t = 0.32
+			Game.sound.emit("monster_step", global_position)
 			_tinkle.pitch_scale = randf_range(0.9, 1.1)
 			_tinkle.play()
 	else:
@@ -156,7 +157,7 @@ func _build_rig() -> void:
 	# Side-on silhouette: stooped, long-coated, a narrow elongated head under
 	# a small pillbox hat, and arms that hang to its knees.
 	_rig = Node2D.new()
-	add_child(_rig)
+	LB.rim_group(self).add_child(_rig)
 	_arm_back = LB.limb(_rig, Vector2(-2, -1.98 * M), 0.66 * M, 0.62 * M, 0.085 * M)
 	_leg_back = LB.limb(_rig, Vector2(-2, -1.12 * M), 0.58 * M, 0.55 * M, 0.1 * M)
 	LB.polygon(_rig, [Vector2(-0.2, 2.06), Vector2(0.14, 2.08), Vector2(0.2, 1.9), Vector2(0.15, 1.45),

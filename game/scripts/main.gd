@@ -7,6 +7,7 @@ const PlayerScript := preload("res://scripts/player.gd")
 const BellhopScript := preload("res://scripts/bellhop.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const SfxScript := preload("res://scripts/sfx.gd")
+const LB := preload("res://scripts/level_builder.gd")
 const M := 64.0
 
 const SKY := """
@@ -29,6 +30,7 @@ var chase_started := false
 var dying := false
 var finished := false
 var deaths := 0
+var bike_chase_started := false
 
 var _lead := 0.0
 
@@ -45,6 +47,12 @@ func _ready() -> void:
 	player.z_index = 2
 	chapter.lane.add_child(player)
 	player.global_position = chapter.player_spawn
+	player.hide_zones = chapter.hide_zones
+	player.water_zones = chapter.water_zones
+	player.surface_regions = chapter.surface_regions
+	chapter.gardener.target_player = player
+	for c in chapter.crows:
+		c.player = player
 
 	bellhop = BellhopScript.new()
 	bellhop.name = "Bellhop"
@@ -57,6 +65,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 	_make_dust()
+	_make_moon()
 
 	hud = HudScript.new()
 	add_child(hud)
@@ -87,6 +96,32 @@ func _make_sky() -> void:
 	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
+## The light source: a hazy moon low behind the hotel. It sits between the far
+## and middle backdrop layers, so roofs, trees and figures cut it into the
+## shafts of light drawn by the film pass (which aims its rays at this spot).
+const MOON_SCREEN := Vector2(0.62, 0.1)
+var _moon: Node2D
+
+
+func _make_moon() -> void:
+	_moon = Node2D.new()
+	_moon.z_as_relative = false
+	_moon.z_index = -25
+	cam.add_child(_moon)
+	LB.halo(_moon, Vector2.ZERO, 9.0 * M, Color(1.0, 1.0, 0.96, 0.75))
+	LB.halo(_moon, Vector2.ZERO, 3.2 * M, Color(1.0, 1.0, 0.97, 1.0))
+	var disc := Polygon2D.new()
+	disc.polygon = LB.ellipse(Vector2.ZERO, 1.05 * M, 1.05 * M, 40)
+	disc.color = Color(0.97, 0.97, 0.94)
+	_moon.add_child(disc)
+
+
+func _place_moon() -> void:
+	var view := get_viewport().get_visible_rect().size
+	_moon.position = (MOON_SCREEN - Vector2(0.5, 0.5)) * view / cam.zoom
+	_moon.scale = Vector2.ONE / cam.zoom
+
+
 ## Dust and ash drifting slowly through the air, in front of and behind Pell.
 func _make_dust() -> void:
 	for layer in [[-5, 0.55, 2.0, 60], [15, 0.9, 4.0, 18]]:
@@ -113,9 +148,18 @@ func _physics_process(_delta: float) -> void:
 	var p: Vector2 = player.global_position
 	while checkpoint_i + 1 < chapter.checkpoints.size() and p.x >= chapter.checkpoints[checkpoint_i + 1]["x"]:
 		checkpoint_i += 1
-	if not chase_started and not finished and p.x > chapter.chase_trigger_x:
+	if not chase_started and not finished and p.x > chapter.chase_trigger_x and checkpoint_i < chapter.after_pit_checkpoint:
 		chase_started = true
 		bellhop.emerge()
+	# Taking the bike wakes the Bellhop again, right behind Pell.
+	if not bike_chase_started and player.bike != null and checkpoint_i == chapter.bike_checkpoint:
+		bike_chase_started = true
+		bellhop.hide_at(chapter.bike_chase_spawn)
+		bellhop.emerge()
+	# The lever.
+	if not player.dead and not player.frozen and Input.is_action_just_pressed("grab") and not chapter.lever.done:
+		if absf(p.x - chapter.lever.global_position.x) < 0.9 * M and absf(p.y - chapter.lever.global_position.y) < 1.0 * M:
+			chapter.lever.pull()
 	if not player.dead:
 		for z in chapter.death_zones:
 			if (z as Rect2).has_point(p):
@@ -124,11 +168,13 @@ func _physics_process(_delta: float) -> void:
 			player.die("fell")
 	if not finished and p.x > chapter.end_x:
 		_finish()
-	sfx.chase = bellhop.is_chasing() and not finished and not player.dead
+	var near_bellhop: bool = bellhop.is_chasing() and absf(bellhop.global_position.x - p.x) < 25.0 * M
+	sfx.chase = (near_bellhop or chapter.gardener.is_chasing()) and not finished and not player.dead
 
 
 func _process(delta: float) -> void:
 	_update_camera(delta, false)
+	_place_moon()
 
 
 func _zone() -> Dictionary:
@@ -178,12 +224,19 @@ func _on_died(cause: String) -> void:
 func respawn() -> void:
 	player.respawn(chapter.checkpoints[checkpoint_i]["pos"])
 	chapter.searchlight.reset()
-	if checkpoint_i >= chapter.after_pit_checkpoint:
-		bellhop.wait_at(chapter.pit_edge)
-		chase_started = true
+	chapter.gardener.reset()
+	chase_started = checkpoint_i >= chapter.after_pit_checkpoint
+	bike_chase_started = checkpoint_i > chapter.bike_checkpoint
+	if checkpoint_i == chapter.after_pit_checkpoint:
+		bellhop.wait_at(chapter.pit_edge)  # Still standing at the gap, watching.
+	elif checkpoint_i >= chapter.after_ravine_checkpoint:
+		bellhop.wait_at(chapter.ravine_edge)
 	else:
 		bellhop.hide_at(chapter.bellhop_door)
-		chase_started = false
+	if checkpoint_i >= chapter.after_ravine_checkpoint:
+		chapter.reset_bike(LB.px(239.5, 0.0))
+	else:
+		chapter.reset_bike()
 	_update_camera(0.0, true)
 
 

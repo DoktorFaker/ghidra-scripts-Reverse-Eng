@@ -7,6 +7,7 @@ const M := 64.0
 var size := Vector2(0.3, 3.2) * M
 var lift := 2.4 * M
 var open := false
+var style := "shutter"  # or "gate": iron bars with spikes
 var _closed_y := 0.0
 
 
@@ -17,6 +18,26 @@ func _ready() -> void:
 	cs.shape = sh
 	add_child(cs)
 	var h := size * 0.5
+	if style == "gate":
+		# Seen side-on the gate is thin, so its ironwork is drawn as a wide
+		# panel just behind the play layer; it lifts along with the gate.
+		var panel := Node2D.new()
+		panel.z_index = -1
+		add_child(panel)
+		var w := 2.4
+		var hm := h.y / M
+		for i in 9:
+			var bx := -w * 0.5 + (i + 0.5) * w / 9.0
+			LB.polygon(panel, [Vector2(bx - 0.025, -hm), Vector2(bx + 0.025, -hm), Vector2(bx + 0.025, hm),
+				Vector2(bx, hm + 0.18), Vector2(bx - 0.025, hm)], Color(0.05, 0.05, 0.05))
+		for yy: float in [-hm + 0.2, 0.0, hm - 0.22]:
+			LB.polygon(panel, [Vector2(-w * 0.5, yy - 0.05), Vector2(w * 0.5, yy - 0.05), Vector2(w * 0.5, yy + 0.05), Vector2(-w * 0.5, yy + 0.05)], Color(0.05, 0.05, 0.05))
+		var edge := Polygon2D.new()
+		edge.polygon = PackedVector2Array([-h, Vector2(h.x, -h.y), h, Vector2(-h.x, h.y)])
+		edge.color = LB.BLACK
+		add_child(edge)
+		_closed_y = position.y
+		return
 	var pg := Polygon2D.new()
 	pg.polygon = PackedVector2Array([-h, Vector2(h.x, -h.y), h, Vector2(-h.x, h.y)])
 	pg.color = LB.BLACK

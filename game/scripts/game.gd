@@ -6,6 +6,8 @@ signal sound(sound_name: String, position: Vector2)
 ## The player died. `cause` is "caught", "spotted", "drowned" or "fell".
 signal player_died(cause: String)
 signal pause_changed(paused: bool)
+## A loud noise at `position` that monsters within `radius` pixels may come to check.
+signal noise(position: Vector2, radius: float)
 
 
 func _ready() -> void:
@@ -28,6 +30,7 @@ func _setup_input() -> void:
 	_add("move_right", [KEY_D, KEY_RIGHT], [JOY_BUTTON_DPAD_RIGHT], [[JOY_AXIS_LEFT_X, 1.0]])
 	_add("jump", [KEY_SPACE, KEY_W, KEY_UP], [JOY_BUTTON_A], [])
 	_add("grab", [KEY_E, KEY_SHIFT, KEY_CTRL], [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER], [])
+	_add("hide", [KEY_S, KEY_DOWN], [JOY_BUTTON_DPAD_DOWN], [[JOY_AXIS_LEFT_Y, 1.0]])
 	_add("pause", [KEY_ESCAPE, KEY_P], [JOY_BUTTON_START], [])
 
 

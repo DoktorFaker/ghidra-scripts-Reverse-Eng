@@ -6,9 +6,25 @@ const FILM := """
 shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform vec2 light_uv = vec2(0.62, 0.1);
+uniform float ray_strength = 0.75;
 float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec2 uv = SCREEN_UV;
+	// Volumetric light: march from this pixel toward the light, gathering the
+	// bright fog seen along the way. Dark shapes in between block it, so they
+	// cast long shafts of shadow through the haze.
+	vec2 to_light = light_uv - uv;
+	float jitter = rand(uv * 913.0 + fract(TIME)) / 40.0;
+	float rays = 0.0;
+	float decay = 1.0;
+	for (int i = 0; i < 40; i++) {
+		vec2 suv = uv + to_light * (float(i) / 40.0 + jitter);
+		float l = dot(textureLod(screen_tex, clamp(suv, vec2(0.001), vec2(0.999)), 0.0).rgb, vec3(0.333));
+		rays += smoothstep(0.78, 0.97, l) * decay;
+		decay *= 0.965;
+	}
+	rays /= 40.0;
 	float d = distance(uv, vec2(0.5, 0.46));
 	// Soft focus toward the edges of the frame.
 	float edge_blur = smoothstep(0.3, 0.75, d) * 2.5;
@@ -22,6 +38,7 @@ void fragment() {
 		}
 	}
 	c /= wsum;
+	c += vec3(rays) * ray_strength;
 	// Monochrome with a gentle S-curve.
 	float g = dot(c, vec3(0.299, 0.587, 0.114));
 	g = smoothstep(0.0, 1.0, g * 0.95 + 0.02);
@@ -68,7 +85,7 @@ func _ready() -> void:
 	_title = _label(52, -80.0, -10.0)
 	_sub = _label(20, 0.0, 40.0)
 	_controls = _label(17, 250.0, 290.0)
-	_controls.text = "move  A D / arrows        jump  Space        grab  E or Shift (hold)"
+	_controls.text = "move  A D / arrows      jump  Space      grab / bike  E or Shift      hide  S (in bushes)"
 	_pause = _label(28, -20.0, 20.0)
 	_pause.text = "paused"
 	_pause.visible = false

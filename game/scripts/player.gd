@@ -1,9 +1,10 @@
 extends CharacterBody2D
-## Pell: a small hooded figure. Run, jump, grab ledges and climb up, and
-## hold [grab] to push or pull crates. The body is drawn and animated by
-## pell_rig.gd.
+## Pell: a small hooded figure. Run, jump, grab ledges and climb up, hold
+## [grab] to push or pull crates or to get on and off a bike, and hold [hide]
+## inside a bush to hide. The body is drawn and animated by pell_rig.gd.
 
 const PellRig := preload("res://scripts/pell_rig.gd")
+const LB := preload("res://scripts/level_builder.gd")
 const M := 64.0
 
 const SPEED := 4.2 * M
@@ -17,14 +18,25 @@ const RADIUS := 0.22 * M
 const CLIMB_TIME := 0.55
 const REACH_MIN := 0.5 * M  # Ledges lower than this you simply jump onto.
 const REACH_MAX := 1.6 * M  # Hands reach this far above the feet.
+const BIKE_SPEED := 7.2 * M
+const BIKE_ACCEL := 12.0 * M
+const BIKE_GRAVITY := 12.0 * M
+const BIKE_HOP := 4.6 * M
 
-enum Mode { NORMAL, CLIMB, DEAD }
+enum Mode { NORMAL, CLIMB, DEAD, HIDE, RIDE }
 
 var mode: Mode = Mode.NORMAL
 var dead := false
 var facing := 1.0
 var frozen := false
 var grabbed: RigidBody2D = null
+var is_hidden := false
+var bike = null  # The bike being ridden, if any.
+## Set by the level: places Pell can hide in, and water (for splashing steps).
+var hide_zones: Array[Rect2] = []
+var water_zones: Array[Rect2] = []
+## [x0, x1, surface] (pixels) for blocks tagged as plain "ground".
+var surface_regions: Array = []
 
 var _grab_offset := 0.0
 var _intended_vx := 0.0
@@ -37,6 +49,8 @@ var _climb_t := 0.0
 var _climb_start := Vector2.ZERO
 var _climb_hang := Vector2.ZERO
 var _climb_to := Vector2.ZERO
+var _wall_t := 0.0
+var _tick_t := 0.0
 
 var _rig
 var _death_tw: Tween
@@ -53,7 +67,7 @@ func _ready() -> void:
 	col.position.y = -HEIGHT * 0.5
 	add_child(col)
 	_rig = PellRig.new()
-	add_child(_rig)
+	LB.rim_group(self).add_child(_rig)
 
 
 func _physics_process(delta: float) -> void:
@@ -66,6 +80,19 @@ func _physics_process(delta: float) -> void:
 			return
 		Mode.CLIMB:
 			_process_climb(delta)
+			_animate(delta)
+			return
+		Mode.HIDE:
+			if frozen or not Input.is_action_pressed("hide"):
+				mode = Mode.NORMAL
+				is_hidden = false
+			velocity.x = move_toward(velocity.x, 0.0, ACCEL * delta)
+			velocity.y += GRAVITY * delta
+			move_and_slide()
+			_animate(delta)
+			return
+		Mode.RIDE:
+			_process_ride(delta)
 			_animate(delta)
 			return
 
@@ -81,6 +108,13 @@ func _physics_process(delta: float) -> void:
 	if not frozen and Input.is_action_just_pressed("jump"):
 		_jump_buffer = 0.15
 	_update_grab()
+	if mode == Mode.RIDE:
+		return
+	if not frozen and grabbed == null and is_on_floor() and Input.is_action_pressed("hide") and _in(hide_zones):
+		mode = Mode.HIDE
+		is_hidden = true
+		Game.sound.emit("hide", global_position)
+		return
 	if grabbed == null and absf(input) > 0.1:
 		facing = signf(input)
 
@@ -114,6 +148,9 @@ func die(cause: String) -> void:
 	if dead:
 		return
 	dead = true
+	is_hidden = false
+	if bike != null:
+		dismount()
 	mode = Mode.DEAD
 	_release()
 	if _death_tw:
@@ -134,10 +171,13 @@ func respawn(pos: Vector2) -> void:
 	if _death_tw:
 		_death_tw.kill()
 	_release()
+	if bike != null:
+		dismount()
 	global_position = pos
 	velocity = Vector2.ZERO
 	mode = Mode.NORMAL
 	dead = false
+	is_hidden = false
 	frozen = false
 	facing = 1.0
 	_fall_speed = 0.0
@@ -211,6 +251,11 @@ func _update_grab() -> void:
 		if not want or not is_on_floor() or not is_instance_valid(grabbed) or grabbed.linear_velocity.y > 1.5 * M:
 			_release()
 		return
+	if want and is_on_floor() and Input.is_action_just_pressed("grab"):
+		for b in get_tree().get_nodes_in_group("bike"):
+			if b != bike and (b as Node2D).global_position.distance_to(global_position) < 0.9 * M:
+				mount(b)
+				return
 	if want and is_on_floor():
 		var p := global_position + Vector2(0, -0.5 * M)
 		var hit := _ray(p, p + Vector2(facing * (RADIUS + 0.4 * M), 0))
@@ -253,7 +298,7 @@ func _footsteps(delta: float) -> void:
 	_step_timer -= delta
 	if _step_timer <= 0.0:
 		_step_timer = 0.5 if grabbed != null else 0.3
-		Game.sound.emit("scrape" if grabbed != null else "step", global_position)
+		Game.sound.emit("scrape" if grabbed != null else "step:" + surface(), global_position)
 
 
 func _landing() -> void:
@@ -261,7 +306,7 @@ func _landing() -> void:
 	if on_floor and not _was_on_floor and _fall_speed > 2.0 * M:
 		_rig.on_land(_fall_speed / M)
 		if _fall_speed > 3.0 * M:
-			Game.sound.emit("land", global_position)
+			Game.sound.emit("land:" + surface(), global_position)
 	if on_floor:
 		_fall_speed = 0.0
 	_was_on_floor = on_floor
@@ -276,7 +321,125 @@ func _animate(delta: float) -> void:
 		mode_name = "dead"
 	elif mode == Mode.CLIMB:
 		mode_name = "climb"
+	elif mode == Mode.HIDE:
+		mode_name = "hide"
+	elif mode == Mode.RIDE:
+		mode_name = "ride"
 	_rig.animate(delta, {
 		"vx": velocity.x, "vy": velocity.y, "on_floor": is_on_floor(), "mode": mode_name,
 		"climb_t": clampf(_climb_t / CLIMB_TIME, 0.0, 1.0), "grab": grabbed != null,
 	})
+
+
+# --- Surfaces, hiding --------------------------------------------------------------
+
+## What Pell is standing on: "water", or a block's "surface" meta, else "grass".
+func surface() -> String:
+	if _in(water_zones):
+		return "water"
+	var hit := _ray(global_position + Vector2(0, -4), global_position + Vector2(0, 12))
+	if not hit.is_empty() and (hit.collider as Object).has_meta("surface"):
+		var s: String = (hit.collider as Object).get_meta("surface")
+		if s != "ground":
+			return s
+		for r in surface_regions:
+			if global_position.x >= r[0] and global_position.x < r[1]:
+				return r[2]
+	return "grass"
+
+
+func _in(zones: Array[Rect2]) -> bool:
+	for z in zones:
+		if z.has_point(global_position + Vector2(0, -0.3 * M)):
+			return true
+	return false
+
+
+# --- The bike ------------------------------------------------------------------------
+
+func mount(b) -> void:
+	_release()
+	bike = b
+	mode = Mode.RIDE
+	facing = signf(b.scale.x) if b.scale.x != 0.0 else facing
+	global_position = Vector2(b.global_position.x, global_position.y)
+	b.get_parent().remove_child(b)
+	_rig.add_child(b)
+	_rig.move_child(b, 0)
+	b.position = Vector2.ZERO
+	b.scale = Vector2.ONE
+	_rig.bike = b
+	Game.sound.emit("bike_mount", global_position)
+
+
+func dismount() -> void:
+	if bike == null:
+		return
+	var b = bike
+	bike = null
+	_rig.bike = null
+	_rig.remove_child(b)
+	get_parent().add_child(b)
+	b.global_position = global_position
+	b.scale = Vector2(facing, 1.0)
+	if mode == Mode.RIDE:
+		mode = Mode.NORMAL
+	Game.sound.emit("bike_drop", global_position)
+
+
+func _process_ride(delta: float) -> void:
+	var input := 0.0 if frozen else Input.get_axis("move_left", "move_right")
+	if absf(input) > 0.1:
+		facing = signf(input)
+	var on_floor := is_on_floor()
+	if on_floor:
+		_coyote = 0.1
+	else:
+		velocity.y += BIKE_GRAVITY * delta
+		_fall_speed = maxf(_fall_speed, velocity.y)
+		_coyote -= delta
+	_jump_buffer -= delta
+	if not frozen and Input.is_action_just_pressed("jump"):
+		_jump_buffer = 0.15
+	velocity.x = move_toward(velocity.x, input * BIKE_SPEED, BIKE_ACCEL * (1.0 if on_floor else 0.3) * delta)
+	if on_floor:
+		# Follow the slope so that leaving a ramp launches the bike.
+		var n := get_floor_normal()
+		if n.y < -0.2 and absf(n.x) > 0.02:
+			velocity.y = velocity.x * (n.x / -n.y)
+	if _jump_buffer > 0.0 and _coyote > 0.0:
+		velocity.y = minf(velocity.y, 0.0) - BIKE_HOP
+		_jump_buffer = 0.0
+		_coyote = 0.0
+		_rig.on_jump()
+		Game.sound.emit("jump", global_position)
+	_intended_vx = velocity.x
+	move_and_slide()
+	_landing_bike()
+	# Pedalling ticks.
+	_tick_t -= delta * absf(velocity.x) / M
+	if is_on_floor() and _tick_t <= 0.0:
+		_tick_t = 0.45
+		Game.sound.emit("bike_tick", global_position)
+	# Get off with [grab], or when a wall stops the bike.
+	if not frozen and is_on_floor() and Input.is_action_just_pressed("grab"):
+		dismount()
+		return
+	if is_on_floor() and is_on_wall() and absf(input) > 0.1:
+		_wall_t += delta
+		if _wall_t > 0.25:
+			_wall_t = 0.0
+			dismount()
+	else:
+		_wall_t = 0.0
+
+
+func _landing_bike() -> void:
+	var on_floor := is_on_floor()
+	if on_floor and not _was_on_floor and _fall_speed > 2.0 * M:
+		_rig.on_land(_fall_speed / M * 0.6)
+		if _fall_speed > 3.5 * M:
+			Game.sound.emit("bike_land", global_position)
+	if on_floor:
+		_fall_speed = 0.0
+	_was_on_floor = on_floor

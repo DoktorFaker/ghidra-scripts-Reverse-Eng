@@ -17,6 +17,7 @@ const PUSH_STRIDE := 0.6
 var facing := 1.0
 var limp := false
 var drowning := false
+var bike = null  # Set while riding: the bike node (a child of this rig).
 
 var _hips: Node2D
 var _torso: Node2D
@@ -41,6 +42,8 @@ var _look_target := 0.0
 var _look_timer := 3.0
 var _prev_vx := 0.0
 var _accel_lean := 0.0
+var _crank := 0.0
+var _wheel := 0.0
 
 
 func _ready() -> void:
@@ -65,8 +68,8 @@ func reset() -> void:
 	_takeoff = 0.0
 
 
-## st: vx, vy (px/s), on_floor, mode ("normal" | "climb" | "dead"),
-## climb_t (0..1), grab (bool)
+## st: vx, vy (px/s), on_floor, mode ("normal" | "climb" | "dead" | "hide" |
+## "ride"), climb_t (0..1), grab (bool)
 func animate(delta: float, st: Dictionary) -> void:
 	_t += delta
 	var vx: float = st["vx"]
@@ -97,6 +100,7 @@ func animate(delta: float, st: Dictionary) -> void:
 	var head := 0.0
 	var breathe := 0.0
 	var speed_k := 18.0
+	var hip_x := 0.0
 
 	if mode == "dead":
 		speed_k = 7.0
@@ -145,6 +149,45 @@ func animate(delta: float, st: Dictionary) -> void:
 			foot = [lerpf(0.3, 0.0, k), lerpf(-0.3, 0.0, k)]
 			lean = lerpf(0.55, 0.1, k)
 			hip = lerpf(0.12, 0.0, k) * M
+	elif mode == "ride":
+		# On the bike: hips on the saddle, feet on the turning pedals, hands
+		# on the bars, all solved with two-bone IK each frame.
+		speed_k = 30.0
+		_crank += local_vx * delta * 2.4
+		_wheel += local_vx * delta / 0.3
+		if bike != null:
+			bike.crank_angle = _crank
+			bike.wheel_angle = _wheel
+		var seat: Vector2 = bike.saddle_px() if bike != null else Vector2(-0.12 * M, -0.74 * M)
+		hip_x = seat.x
+		hip = seat.y + 0.585 * M - 0.02 * M
+		var hips_pos := Vector2(seat.x, seat.y - 0.02 * M)
+		for i in 2:
+			var ped: Vector2 = bike.pedal_pos(_crank + PI * i) if bike != null else Vector2.ZERO
+			var leg := _ik(Vector2.ZERO, ped - hips_pos, 0.28 * M, 0.26 * M, 1.0)
+			thigh[i] = leg.x
+			shin[i] = leg.y
+			foot[i] = -(leg.x + leg.y) + 0.2
+		lean = 0.5 + clampf(local_vx * 0.02, 0.0, 0.15) + (0.1 if not on_floor else 0.0)
+		var bar: Vector2 = bike.bar_px() if bike != null else Vector2(0.34 * M, -0.86 * M)
+		var shoulder := Vector2(0, -0.37 * M)
+		var bar_local := (bar - hips_pos).rotated(-_torso.rotation)
+		for i in 2:
+			var arm := _ik(shoulder, bar_local + Vector2(-2.0 * i, 0), 0.22 * M, 0.21 * M, -1.0)
+			upper[i] = arm.x
+			fore[i] = arm.y
+		head = -0.45 if on_floor else -0.3
+	elif mode == "hide":
+		# Curled up small inside the bush, trembling a little.
+		hip = 0.3 * M
+		thigh = [-1.55, -1.7]
+		shin = [2.35, 2.45]
+		foot = [-0.75, -0.7]
+		upper = [-0.7, -0.55]
+		fore = [-1.75, -1.85]
+		lean = 0.55
+		head = 0.35
+		breathe = sin(_t * 9.0) * 0.012
 	elif not on_floor:
 		if vy < 0.0:
 			# Rising: front knee tucked, reaching up.
@@ -221,7 +264,7 @@ func animate(delta: float, st: Dictionary) -> void:
 		upper[1] += sin(_t * 2.3 + 0.5) * 0.03 * idle
 
 	# Landing squash.
-	if on_floor and mode == "normal" and _land > 0.0:
+	if on_floor and (mode == "normal" or mode == "ride") and _land > 0.0:
 		hip += 0.13 * M * _land
 		for i in 2:
 			thigh[i] -= 0.5 * _land
@@ -242,6 +285,7 @@ func animate(delta: float, st: Dictionary) -> void:
 	_lerp_rot(_torso, lean, k)
 	_lerp_rot(_head, head, k)
 	_hips.position.y = lerpf(_hips.position.y, -0.585 * M + hip, k)
+	_hips.position.x = lerpf(_hips.position.x, hip_x, k)
 	_torso.scale.y = 1.0 + breathe
 
 	# Springs: the coat hem trails and flares, the hood tip bobs.
@@ -259,6 +303,18 @@ func animate(delta: float, st: Dictionary) -> void:
 	_hood += _hood_v * delta
 	_hood_tip.rotation = _hood
 	_update_coat()
+
+
+## Two-bone IK. Returns (upper, lower) rotations so a limb hanging from
+## `origin` reaches `target` (both pixels, in the limb's parent space).
+## bend = 1 puts the joint forward (knees), -1 behind (elbows).
+func _ik(origin: Vector2, target: Vector2, l1: float, l2: float, bend: float) -> Vector2:
+	var d := target - origin
+	var dist := clampf(d.length(), absf(l1 - l2) + 1.0, l1 + l2 - 0.5)
+	var phi := atan2(-d.x, d.y)
+	var a := acos(clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0))
+	var kn := acos(clampf((l1 * l1 + l2 * l2 - dist * dist) / (2.0 * l1 * l2), -1.0, 1.0))
+	return Vector2(phi - a * bend, (PI - kn) * bend)
 
 
 func _lerp_rot(n: Node2D, target: float, k: float) -> void:

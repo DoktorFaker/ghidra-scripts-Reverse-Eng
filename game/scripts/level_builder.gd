@@ -52,6 +52,13 @@ static func rect(parent: Node, x0: float, y0: float, x1: float, y1: float,
 		pg.polygon = PackedVector2Array([-size * 0.5, Vector2(size.x, -size.y) * 0.5, size * 0.5, Vector2(-size.x, size.y) * 0.5])
 		pg.color = color
 		root.add_child(pg)
+		if collide and color.v < 0.1 and size.x > 8.0:
+			# Light from above catches the top edge: a soft grey rim.
+			var rim := Polygon2D.new()
+			var y := -size.y * 0.5
+			rim.polygon = PackedVector2Array([Vector2(-size.x * 0.5, y), Vector2(size.x * 0.5, y), Vector2(size.x * 0.5, y + 5), Vector2(-size.x * 0.5, y + 5)])
+			rim.vertex_colors = PackedColorArray([Color(0.3, 0.3, 0.29), Color(0.3, 0.3, 0.29), Color(0.02, 0.02, 0.02), Color(0.02, 0.02, 0.02)])
+			root.add_child(rim)
 	parent.add_child(root)
 	return root
 
@@ -136,6 +143,143 @@ static func blur_group(parent: Node, radius: float) -> CanvasGroup:
 	g.material = m
 	parent.add_child(g)
 	return g
+
+
+const SWAY_SHADER := """
+shader_type canvas_item;
+// Vertices with UV.y = 1 sway in the wind; UV.y = 0 stay put.
+uniform float amount = 5.0;
+uniform float speed = 1.6;
+void vertex() {
+	float w = sin(TIME * speed + VERTEX.x * 0.021) + 0.5 * sin(TIME * speed * 2.3 + VERTEX.x * 0.057);
+	VERTEX.x += w * amount * UV.y;
+}
+"""
+
+const WATER_SHADER := """
+shader_type canvas_item;
+// Ripples on the surface (UV.y = 1 at the top edge) and a slow shimmer.
+void vertex() {
+	VERTEX.y += (sin(TIME * 1.3 + VERTEX.x * 0.045) * 2.5 + sin(TIME * 2.1 + VERTEX.x * 0.11)) * UV.y;
+}
+void fragment() {
+	float shimmer = 0.5 + 0.5 * sin(TIME * 0.8 + FRAGCOORD.x * 0.04 + sin(FRAGCOORD.y * 0.07 + TIME));
+	COLOR.rgb += shimmer * 0.05;
+}
+"""
+
+const RIM_SHADER := """
+shader_type canvas_item;
+render_mode unshaded;
+// Light from above catches the edges of a silhouette: a crisp rim plus a
+// soft inner glow along the lit side, so figures read as round, not flat.
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform vec2 light_dir = vec2(0.25, -1.0);
+uniform vec4 rim_color : source_color = vec4(0.62, 0.62, 0.58, 1.0);
+uniform float rim_px = 2.2;
+uniform float glow_px = 9.0;
+void fragment() {
+	vec4 c = textureLod(screen_tex, SCREEN_UV, 0.0);
+	if (c.a > 0.0001) { c.rgb /= c.a; }
+	vec2 d = normalize(light_dir) * SCREEN_PIXEL_SIZE;
+	float rim = c.a * (1.0 - textureLod(screen_tex, SCREEN_UV + d * rim_px, 0.0).a);
+	float glow = 0.0;
+	for (int i = 1; i <= 4; i++) {
+		glow += 1.0 - textureLod(screen_tex, SCREEN_UV + d * glow_px * float(i) / 4.0, 0.0).a;
+	}
+	glow = c.a * glow / 4.0;
+	vec3 col = c.rgb + rim_color.rgb * (clamp(rim, 0.0, 1.0) * 0.7 + glow * 0.2);
+	COLOR = vec4(col, c.a);
+}
+"""
+
+static var _rim: ShaderMaterial
+
+
+## A CanvasGroup that lights the edges of everything inside it from above.
+static func rim_group(parent: Node) -> CanvasGroup:
+	if _rim == null:
+		var sh := Shader.new()
+		sh.code = RIM_SHADER
+		_rim = ShaderMaterial.new()
+		_rim.shader = sh
+	var g := CanvasGroup.new()
+	g.fit_margin = 24.0
+	g.clear_margin = 24.0
+	g.material = _rim
+	parent.add_child(g)
+	return g
+
+
+static var _sway: ShaderMaterial
+static var _water: ShaderMaterial
+static var _halo_tex: GradientTexture2D
+
+
+## Shared material that makes grass, leaves and cloth sway.
+static func sway_material() -> ShaderMaterial:
+	if _sway == null:
+		var sh := Shader.new()
+		sh.code = SWAY_SHADER
+		_sway = ShaderMaterial.new()
+		_sway.shader = sh
+	return _sway
+
+
+static func water_material() -> ShaderMaterial:
+	if _water == null:
+		var sh := Shader.new()
+		sh.code = WATER_SHADER
+		_water = ShaderMaterial.new()
+		_water.shader = sh
+	return _water
+
+
+## A swaying blade/leaf: points in metres (y up); the last point is the tip.
+static func blade(parent: Node, points: Array, color: Color = BLACK) -> Polygon2D:
+	var pg := polygon(parent, points, color)
+	var uv := PackedVector2Array()
+	for i in points.size():
+		uv.append(Vector2(0, 1.0 if i == points.size() - 1 else 0.0))
+	pg.uv = uv
+	pg.material = sway_material()
+	return pg
+
+
+## A soft round glow (additive), e.g. around a lamp. Radius in pixels.
+static func halo(parent: Node, pos: Vector2, radius: float, color: Color) -> Sprite2D:
+	if _halo_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.25, Color(1, 1, 1, 0.45))
+		_halo_tex = GradientTexture2D.new()
+		_halo_tex.gradient = g
+		_halo_tex.fill = GradientTexture2D.FILL_RADIAL
+		_halo_tex.fill_from = Vector2(0.5, 0.5)
+		_halo_tex.fill_to = Vector2(1.0, 0.5)
+		_halo_tex.width = 128
+		_halo_tex.height = 128
+	var sp := Sprite2D.new()
+	sp.texture = _halo_tex
+	sp.position = pos
+	sp.scale = Vector2.ONE * radius * 2.0 / 128.0
+	sp.modulate = color
+	sp.material = additive()
+	parent.add_child(sp)
+	return sp
+
+
+## A cone of light falling from `pos` (pixels): bright at the top, fading out.
+static func light_cone(parent: Node, pos: Vector2, length: float, top_w: float, bottom_w: float, color: Color) -> Polygon2D:
+	var pg := Polygon2D.new()
+	pg.polygon = PackedVector2Array([pos + Vector2(-top_w, 0), pos + Vector2(top_w, 0),
+		pos + Vector2(bottom_w, length), pos + Vector2(-bottom_w, length)])
+	var faded := Color(color, 0.0)
+	pg.vertex_colors = PackedColorArray([color, color, faded, faded])
+	pg.material = additive()
+	parent.add_child(pg)
+	return pg
 
 
 static func additive() -> CanvasItemMaterial:

@@ -7,7 +7,7 @@ const PellRig := preload("res://scripts/pell_rig.gd")
 const M := 64.0
 
 func _ready() -> void:
-	get_window().size = Vector2i(1600, 560)
+	get_window().size = Vector2i(1900, 560)
 	RenderingServer.set_default_clear_color(Color(0.72, 0.72, 0.69))
 	var cam := Camera2D.new()
 	cam.zoom = Vector2(1.6, 1.6)
@@ -45,12 +45,24 @@ func _ready() -> void:
 		[{"vx": 0.0, "vy": 0.0, "on_floor": false, "mode": "climb", "climb_t": 0.1, "grab": false}, ""],
 		[{"vx": 0.0, "vy": 0.0, "on_floor": false, "mode": "climb", "climb_t": 0.6, "grab": false}, ""],
 		[{"vx": 0.0, "vy": 0.0, "on_floor": true, "mode": "dead", "climb_t": 0.0, "grab": false}, "dead"],
+		[{"vx": 0.0, "vy": 0.0, "on_floor": true, "mode": "hide", "climb_t": 0.0, "grab": false}, ""],
+		[{"vx": 6.0 * M, "vy": 0.0, "on_floor": true, "mode": "ride", "climb_t": 0.0, "grab": false}, "ride"],
+		[{"vx": 6.0 * M, "vy": 0.0, "on_floor": true, "mode": "ride", "climb_t": 0.0, "grab": false}, "ride2"],
 	]
 	for i in specials.size():
 		var r := PellRig.new()
 		add_child(r)
 		r.position = Vector2(i * 1.05 * M - 0.4 * M, 1.9 * M)
 		var st: Dictionary = specials[i][0]
+		if String(specials[i][1]).begins_with("ride"):
+			var bk = load("res://scripts/bike.gd").new()
+			r.add_child(bk)
+			r.move_child(bk, 0)
+			r.bike = bk
+			if specials[i][1] == "ride2":
+				for f in 13:
+					r.animate(1.0 / 60.0, st)
+			r.position.x += (i - 9) * 0.6 * M
 		if specials[i][1] == "dead":
 			r.limp = true
 			r.rotation = 1.35

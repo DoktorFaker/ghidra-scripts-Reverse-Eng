@@ -7,9 +7,10 @@ A small hooded figure, Pell, crosses the grounds of the sinking Grand Marlowe Ho
 There are no words. You run, climb, push and hide, and if something catches you, you try again
 from a moment earlier.
 
-![Garden path](docs/01_garden.jpg)
-![Searchlight courtyard](docs/04_courtyard.jpg)
-![The Bellhop gives chase](docs/05_chase.jpg)
+![Lamps in the service yard](docs/01_lamps.jpg)
+![Searchlight courtyard](docs/02_courtyard.jpg)
+![The hedge garden](docs/03_garden.jpg)
+![The orchard road](docs/04_bike.jpg)
 
 ## Play it
 
@@ -26,7 +27,8 @@ from a moment earlier.
 |---|---|---|
 | Move | A / D or arrow keys | Left stick / D-pad |
 | Jump | Space, W or Up | A |
-| Grab (hold): push and pull crates | E, Shift or Ctrl | X or RB |
+| Grab (hold): push and pull crates; get on/off the bike; pull a lever | E, Shift or Ctrl | X or RB |
+| Hide (hold, inside a bush) | S or Down | D-pad down |
 | Pause | Esc or P | Start |
 
 Jump at a wall while holding toward it to grab its edge and climb up.
@@ -40,7 +42,10 @@ Jump at a wall while holding toward it to grab its edge and climb up.
 | Loading dock | The wall is too high. Push the crate off the dock, push it to the wall, climb it. |
 | Courtyard | A lamp on a pole sweeps the ground. Wait behind the laundry carts until the beam passes. |
 | Kitchen yard | The Bellhop bursts out of a door. Run, vault the bins, climb the coal bunker and jump the flooded gap. It can't follow across. |
-| Basement steps | Down into the water and through the drain. |
+| Basement | Wade through the flooded cellar and climb out into the garden. |
+| Hedge garden | **The Gardener** walks the paths with his lantern and hunts by sight. Hold down inside a bush to hide while his light passes. Pull the lever to open the gate, but its screech brings him over to look. |
+| Orchard road | Take the bike. The Bellhop rises behind you. Hop the fallen branches, hit the ramp at speed and fly across the ravine, too wide to jump on foot. |
+| Boathouse | Out along the jetty, to the end of the chapter. |
 
 ## Play in a browser / publish to the web
 
@@ -55,14 +60,21 @@ to any static host. The engine file is shipped gzipped because Cloudflare Pages 
 ## The look
 
 - **Depth:** grey parallax layers (the town, the hotel, the garden) scroll at different speeds and are drawn out of focus. Black shapes in the foreground pass in front, blurred.
+- **Light:** a hazy moon sits low behind the hotel. A screen-space volumetric pass gathers its light through the fog, so roofs, trees and figures cut long shafts of shadow. Hanging lamps sway, flicker and throw soft cones. The Gardener's lantern and the courtyard searchlight light the ground.
+- **Rim light:** characters and solid edges catch the light from above, so silhouettes read as rounded shapes, not cut-out cardboard.
+- **Life:** grass and laundry sway in the wind, water ripples, crows flap off as you approach, and dust drifts through the air.
 - **Film:** a full-screen pass turns everything monochrome and adds a contrast curve, soft focus at the edges, a heavy vignette, grain, flicker and the odd scratch.
-- **Pell:** smooth curved shapes on a jointed skeleton, animated in code. It has a full run cycle with knee lift, toe-off, hip bob and arm swing; idle breathing and glances; turning; jump take-off, tuck and falling flail; landing squash; push and pull poses; a ledge hang and climb; and deaths. The coat hem and hood tip are on springs, so they trail and bounce.
+- **Pell:** smooth curved shapes on a jointed skeleton, animated in code. It has a full run cycle with knee lift, toe-off, hip bob and arm swing; idle breathing and glances; turning; jump take-off, tuck and falling flail; landing squash; push and pull poses; a ledge hang and climb; hiding; riding the bike (legs and arms solved with inverse kinematics to the pedals and handlebars); and deaths. The coat hem and hood tip are on springs, so they trail and bounce.
+
+## Sound
+
+Footsteps are real recordings and change with the surface (grass, gravel, stone, wood, metal, water). Doors, creaking metal, latches, impacts and cloth are recorded too. All are CC0 (public domain); see [sounds/CREDITS.md](sounds/CREDITS.md). Wind, water, the heartbeat during chases, bells, crows and the bike are synthesised in code. Monsters' footsteps are positional, so you hear them coming.
 
 ![Pell's poses](docs/pell_poses.jpg)
 
 ## How it is built
 
-Everything is generated in code, so there are no art or sound files yet.
+All art is generated in code. Recorded sounds live in `sounds/`.
 
 | File | Purpose |
 |---|---|
@@ -71,6 +83,9 @@ Everything is generated in code, so there are no art or sound files yet.
 | `scripts/player.gd` | Pell's movement: run, jump, ledge grab and climb, grabbing crates |
 | `scripts/pell_rig.gd` | Pell's body shapes and all of the animation |
 | `scripts/bellhop.gd` | The pursuer: emerges, chases, can't climb high or cross gaps |
+| `scripts/gardener.gd` | The lantern-carrying Gardener: patrols, hunts by sight, investigates noises |
+| `scripts/bike.gd` | The bicycle (wheels and pedals turn as Pell rides) |
+| `scripts/lever.gd`, `scripts/crow.gd` | The garden lever, and crows that fly off |
 | `scripts/searchlight.gd` | The sweeping lamp and its line-of-sight check |
 | `scripts/plate.gd`, `shutter.gd` | Pressure plate and the shutter it lifts |
 | `scripts/hud.gd` | Film effect, fades, titles, pause |
@@ -80,7 +95,7 @@ Everything is generated in code, so there are no art or sound files yet.
 ## Tests
 
 An automated playtest drives the real game with simulated input through every obstacle,
-puzzle and danger (30 checks):
+puzzle and danger (56 checks):
 
 ```bash
 godot --headless --path game --import

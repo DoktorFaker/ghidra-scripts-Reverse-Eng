@@ -169,10 +169,120 @@ func _run() -> void:
 	if player.dead or _x() < 119.5:
 		print("    debug: deaths=", deaths, " dead=", player.dead, " cp=", main.checkpoint_i, " dying=", main.dying)
 
-	# --- Basement: the end ------------------------------------------------------------------
-	await _teleport(134.0, -1.1)
+	# --- Basement: wade through and climb out ------------------------------------------------
+	await _teleport(146.0, -1.15)
+	await _frames(5)
+	_check("the cellar floor counts as water for footsteps", player.surface() == "water")
+	await _hold(["move_right"], 150)
+	_check("Pell climbs the cellar steps up into the garden", _x() > 155.0 and _y() > -0.1)
+
+	# --- Hedge garden: the Gardener, bushes, the lever and gate ---------------------------------
+	var g = chapter.gardener
+	_check("the garden gate starts shut", not chapter.gate.is_open())
+	await _teleport(197.5, 0.0)
+	await _hold(["move_right"], 40)
+	_check("the shut gate blocks the way", _x() < 199.0)
+	g.reset()
+	g.active = false
+	await _teleport(167.0, 0.0)
+	Input.action_press("hide")
+	await _frames(10)
+	_check("holding down inside a bush hides Pell", player.is_hidden)
+	g.global_position = Vector2(170.0 * M, 0.0)
+	g.facing = -1.0
+	g.state = g.State.WAIT
+	g._timer = 5.0
+	g.active = true
+	deaths.clear()
+	await _frames(40)
+	_check("the Gardener's light passes over a hidden Pell", g.state == g.State.WAIT and deaths.is_empty())
+	Input.action_release("hide")
+	await _frames(10)
+	_check("letting go of down, Pell stands up", not player.is_hidden)
+	await _frames(40)
+	_check("standing in his light, the Gardener spots Pell", g.is_chasing() or deaths.has("caught"))
+	await _frames(90)
+	_check("the Gardener runs Pell down", deaths.has("caught"))
+	await _frames(120)
+	_check("after being caught Pell restarts at the garden entrance", absf(_x() - 155.5) < 0.6 and not player.dead)
+
+	g.reset()
+	g.global_position = Vector2(176.0 * M, 0.0)
+	g.state = g.State.PATROL
+	g._goal_x = 162.0 * M
+	await _teleport(194.0, 0.0)
+	await _tap("grab")
+	await _frames(5)
+	_check("Pell pulls the lever", chapter.lever.done)
+	_check("the screech of the lever brings the Gardener over", g.state == g.State.INVESTIGATE)
+	g.active = false
+	await _frames(120)
+	_check("the lever lifts the gate", chapter.gate.is_open())
+	await _hold(["move_right"], 90)
+	_check("Pell walks through the open gate", _x() > 200.0)
+
+	# --- Orchard road: the bike, the Bellhop and the ravine --------------------------------------
+	await _teleport(206.7, 0.0)
+	await _frames(5)
+	await _tap("grab")
+	await _frames(5)
+	_check("grab next to the bike gets Pell on it", player.bike != null)
+	await _frames(5)
+	_check("getting on the bike wakes the Bellhop", main.bike_chase_started and bellhop.is_chasing())
+	bellhop.hide_at(chapter.bellhop_door)
+	var bx := _x()
+	await _hold(["move_right"], 60)
+	_check("the bike is much faster than running", _x() - bx > 5.0)
+	_check("a log blocks the bike unless Pell hops", _x() < 214.0)
+	await _hold(["move_right", "jump"], 3)
+	Input.action_press("move_right")
+	n = 0
+	while _x() < 225.0 and n < 300:
+		await get_tree().physics_frame
+		if player.is_on_wall():
+			await _tap("jump")
+		n += 1
+	_check("hopping, the bike clears the log and the cart", _x() > 224.0 and player.bike != null)
+	n = 0
+	while (_x() < 236.6 or not player.is_on_floor()) and n < 240 and not player.dead:
+		await get_tree().physics_frame
+		n += 1
+	Input.action_release("move_right")
+	_check("launched off the ramp, the bike clears the ravine", _x() > 236.6 and not player.dead)
+	await _frames(30)
+	_check("Pell lands still riding", player.bike != null)
+	bellhop.wait_at(Vector2(222.0 * M, 0.0))
+	await _frames(140)
+	_check("the Bellhop stops at the edge of the ravine", bellhop.global_position.x < 230.2 * M and bellhop.global_position.x > 228.0 * M)
+	bellhop.hide_at(chapter.bellhop_door)
+
+	await _teleport(243.0, 0.0)
+	chapter.bike.position = Vector2(243.0 * M, 0)
+	await _frames(3)
+	player.mount(chapter.bike)
 	await _hold(["move_right"], 120)
-	_check("walking into the drain ends the chapter", main.finished)
+	_check("at the stone wall Pell has to get off the bike", player.bike == null and player.mode == player.Mode.NORMAL)
+
+	deaths.clear()
+	await _teleport(227.5, 0.0)
+	Input.action_press("move_right")
+	n = 0
+	while _x() < 229.8 and n < 200:
+		await get_tree().physics_frame
+		n += 1
+	await _tap("jump")
+	await _frames(110)
+	Input.action_release("move_right")
+	_check("on foot the ravine is too wide to jump", deaths.has("drowned"))
+	await _frames(120)
+	_check("after the ravine fall Pell restarts at the last checkpoint", absf(_x() - 238.0) < 0.6 and not player.dead)
+
+	# --- Boathouse: the end -----------------------------------------------------------------------------
+	await _teleport(252.0, 0.0)
+	await _frames(5)
+	_check("the jetty sounds like wood underfoot", player.surface() == "wood")
+	await _hold(["move_right"], 120)
+	_check("walking out along the jetty ends the chapter", main.finished)
 
 
 # --- Helpers ---------------------------------------------------------------------------
