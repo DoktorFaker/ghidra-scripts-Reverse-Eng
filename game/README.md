@@ -37,6 +37,16 @@ Jump at a wall while holding toward it to grab its edge and climb up.
 | Kitchen yard | The Bellhop bursts out of a door. Run, vault the bins, climb the coal bunker and jump the flooded gap. It can't follow across. |
 | Basement steps | Down into the water and through the drain. |
 
+## Play in a browser / publish to the web
+
+```bash
+bash game/tools/build_web.sh
+```
+
+This needs Godot's Web export templates installed. It builds `build/web/`: upload that folder
+(or a zip of it) to Cloudflare Pages via **Workers & Pages → Create → Pages → Upload assets**, or
+to any static host. The engine file is shipped gzipped because Cloudflare Pages refuses files over 25 MB.
+
 ## The look
 
 - **Depth:** grey parallax layers (the town, the hotel, the garden) scroll at different speeds and are drawn out of focus. Black shapes in the foreground pass in front, blurred.
