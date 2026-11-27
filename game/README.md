@@ -13,6 +13,11 @@ from a moment earlier.
 
 ## Play it
 
+**In a browser:** https://below-the-waterline.pages.dev
+
+**In Godot:**
+
+
 1. Install [Godot 4.6](https://godotengine.org/download) (the standard build, not .NET).
 2. In the Project Manager choose **Import** and pick `game/project.godot`.
 3. Press **F5**.
