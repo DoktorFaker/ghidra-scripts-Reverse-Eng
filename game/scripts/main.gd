@@ -69,6 +69,7 @@ func _ready() -> void:
 
 	hud = HudScript.new()
 	add_child(hud)
+	add_child(preload("res://scripts/touch_controls.gd").new())
 	sfx = SfxScript.new()
 	add_child(sfx)
 	bellhop.set_tinkle(sfx.tinkle_wav)

@@ -14,7 +14,7 @@ from a moment earlier.
 
 ## Play it
 
-**In a browser:** https://below-the-waterline.pages.dev
+**In a browser:** https://below-the-waterline.pages.dev (works on phones too: hold the phone sideways and use the on-screen buttons)
 
 **In Godot:**
 
@@ -30,6 +30,8 @@ from a moment earlier.
 | Grab (hold): push and pull crates; get on/off the bike; pull a lever | E, Shift or Ctrl | X or RB |
 | Hide (hold, inside a bush) | S or Down | D-pad down |
 | Pause | Esc or P | Start |
+
+On a phone or tablet, on-screen buttons appear: ◀ ▶ on the left; jump, grab (hand) and hide (▼) on the right. Phones use a lighter version of the blur and light-ray effects.
 
 Jump at a wall while holding toward it to grab its edge and climb up.
 

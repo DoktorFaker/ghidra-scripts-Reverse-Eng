@@ -107,13 +107,14 @@ shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
 uniform float radius = 2.0;
+uniform int taps = 3;
 uniform vec4 tint : source_color = vec4(1.0);
 void fragment() {
 	vec4 sum = vec4(0.0);
 	float wsum = 0.0;
-	for (int x = -3; x <= 3; x++) {
-		for (int y = -3; y <= 3; y++) {
-			float w = exp(-float(x * x + y * y) / 6.0);
+	for (int x = -taps; x <= taps; x++) {
+		for (int y = -taps; y <= taps; y++) {
+			float w = exp(-float(x * x + y * y) / (0.7 * float(taps * taps) + 0.3));
 			sum += textureLod(screen_tex, SCREEN_UV + vec2(float(x), float(y)) * SCREEN_PIXEL_SIZE * radius, 0.0) * w;
 			wsum += w;
 		}
@@ -140,6 +141,9 @@ static func blur_group(parent: Node, radius: float) -> CanvasGroup:
 	var m := ShaderMaterial.new()
 	m.shader = _blur_shader
 	m.set_shader_parameter("radius", radius)
+	if Game.low_quality:
+		m.set_shader_parameter("taps", 1)
+		m.set_shader_parameter("radius", radius * 2.5)
 	g.material = m
 	parent.add_child(g)
 	return g

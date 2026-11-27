@@ -32,6 +32,21 @@ loader = """<script>
   };
 })();
 </script>
+<script>
+// On phones: the first tap goes fullscreen and locks to landscape where the
+// browser allows it (Android Chrome does; iPhone Safari doesn't).
+document.addEventListener("touchend", function goFull() {
+  document.removeEventListener("touchend", goFull);
+  var el = document.documentElement;
+  if (el.requestFullscreen) {
+    el.requestFullscreen().then(function () {
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock("landscape").catch(function () {});
+      }
+    }).catch(function () {});
+  }
+}, { passive: true });
+</script>
 <style>html, body { background: #000; }</style>
 """
 html = html.replace("<head>", "<head>\n" + loader, 1)

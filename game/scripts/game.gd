@@ -10,8 +10,14 @@ signal pause_changed(paused: bool)
 signal noise(position: Vector2, radius: float)
 
 
+## Phones and tablets get lighter versions of the heavy screen effects.
+var low_quality := false
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	low_quality = OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile") \
+		or OS.get_cmdline_user_args().has("--low")
 	_setup_input()
 
 

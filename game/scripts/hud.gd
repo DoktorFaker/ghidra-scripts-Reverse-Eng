@@ -8,6 +8,9 @@ render_mode unshaded;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
 uniform vec2 light_uv = vec2(0.62, 0.1);
 uniform float ray_strength = 0.75;
+uniform int ray_samples = 40;
+uniform float ray_decay = 0.965;
+uniform int blur_r = 2;
 float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -15,23 +18,23 @@ void fragment() {
 	// bright fog seen along the way. Dark shapes in between block it, so they
 	// cast long shafts of shadow through the haze.
 	vec2 to_light = light_uv - uv;
-	float jitter = rand(uv * 913.0 + fract(TIME)) / 40.0;
+	float jitter = rand(uv * 913.0 + fract(TIME)) / float(ray_samples);
 	float rays = 0.0;
 	float decay = 1.0;
-	for (int i = 0; i < 40; i++) {
-		vec2 suv = uv + to_light * (float(i) / 40.0 + jitter);
+	for (int i = 0; i < ray_samples; i++) {
+		vec2 suv = uv + to_light * (float(i) / float(ray_samples) + jitter);
 		float l = dot(textureLod(screen_tex, clamp(suv, vec2(0.001), vec2(0.999)), 0.0).rgb, vec3(0.333));
 		rays += smoothstep(0.78, 0.97, l) * decay;
-		decay *= 0.965;
+		decay *= ray_decay;
 	}
-	rays /= 40.0;
+	rays /= float(ray_samples);
 	float d = distance(uv, vec2(0.5, 0.46));
 	// Soft focus toward the edges of the frame.
 	float edge_blur = smoothstep(0.3, 0.75, d) * 2.5;
 	vec3 c = vec3(0.0);
 	float wsum = 0.0;
-	for (int x = -2; x <= 2; x++) {
-		for (int y = -2; y <= 2; y++) {
+	for (int x = -blur_r; x <= blur_r; x++) {
+		for (int y = -blur_r; y <= blur_r; y++) {
 			float w = exp(-float(x * x + y * y) / 4.0);
 			c += textureLod(screen_tex, uv + vec2(float(x), float(y)) * SCREEN_PIXEL_SIZE * edge_blur, 0.0).rgb * w;
 			wsum += w;
@@ -75,6 +78,10 @@ func _ready() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	film.material = m
+	if Game.low_quality:
+		m.set_shader_parameter("ray_samples", 14)
+		m.set_shader_parameter("ray_decay", 0.905)
+		m.set_shader_parameter("blur_r", 0)
 	add_child(film)
 	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fade = ColorRect.new()
@@ -86,6 +93,8 @@ func _ready() -> void:
 	_sub = _label(20, 0.0, 40.0)
 	_controls = _label(17, 250.0, 290.0)
 	_controls.text = "move  A D / arrows      jump  Space      grab / bike  E or Shift      hide  S (in bushes)"
+	if preload("res://scripts/touch_controls.gd").should_show():
+		_controls.text = ""  # The on-screen buttons explain themselves.
 	_pause = _label(28, -20.0, 20.0)
 	_pause.text = "paused"
 	_pause.visible = false
