@@ -1,265 +1,402 @@
-extends Node3D
-## Chapter 1: The Grand Marlowe Hotel (sinking).
-## Rooms run left to right along X; Z is depth (-3 back wall .. +3 camera side).
+extends Node2D
+## Chapter 1: the grounds of the sinking Grand Marlowe Hotel, at night.
+## Layout is in metres, y up, ground top at 0. The play layer is black;
+## parallax layers behind are greys that fade into the fog; black shapes
+## in front scroll past faster than the play layer.
 ##
-##   0-16  Flooded lift lobby  - jump the luggage, crawl under the collapsed ceiling
-##  16-32  Laundry             - push the crate, climb to the service key
-##  32-56  Guest corridor      - the Bellhop patrols; ring the bell, hide under tables
-##  56-76  Kitchen             - the chase; jump the counter, crawl under the pot rack
-##  76-80  Service stairs      - down, below the waterline (end of chapter)
+##    0-22   Garden path    jump a step, grab and climb a wall
+##   22-40   Service yard   push a crate onto the plate to lift the shutter
+##   40-60   Loading dock   push a crate off the dock, use it to climb a high wall
+##   60-92   Courtyard      a searchlight sweeps; hide behind the carts
+##   92-126  Kitchen yard   the Bellhop bursts out; run, and jump the flooded gap
+##  126-150  Basement steps down below the waterline (end)
 
 const LB := preload("res://scripts/level_builder.gd")
-const DoorScript := preload("res://scripts/door.gd")
-const PickupScript := preload("res://scripts/pickup.gd")
-const BellScript := preload("res://scripts/bell.gd")
+const PlateScript := preload("res://scripts/plate.gd")
+const ShutterScript := preload("res://scripts/shutter.gd")
+const SearchlightScript := preload("res://scripts/searchlight.gd")
+const M := 64.0
 
-const FLOOR := Color(0.15, 0.17, 0.17)
-const LOBBY_WALL := Color(0.3, 0.25, 0.22)
-const LAUNDRY_WALL := Color(0.24, 0.29, 0.31)
-const CORRIDOR_WALL := Color(0.34, 0.17, 0.16)
-const KITCHEN_WALL := Color(0.3, 0.31, 0.28)
-const STAIR_WALL := Color(0.2, 0.22, 0.22)
-const WOOD := Color(0.3, 0.19, 0.11)
-const METAL := Color(0.4, 0.42, 0.42)
-const BRASS := Color(0.72, 0.55, 0.24)
-const LINEN := Color(0.78, 0.78, 0.72)
-const WATER := Color(0.12, 0.3, 0.34, 0.55)
-const INVISIBLE := Color(0, 0, 0, 0)
+const FAR := Color(0.5, 0.5, 0.48)
+const MID := Color(0.36, 0.36, 0.35)
+const NEAR := Color(0.2, 0.2, 0.2)
 
-var nav_region: NavigationRegion3D
-var geo: Node3D
+var player_spawn := LB.px(1.0, 0.05)
+var bellhop_door := LB.px(95.0, 0.0)
+var chase_trigger_x := 98.0 * M
+var pit_edge := LB.px(115.4, 0.0)
+var after_pit_checkpoint := 5
+var end_x := 139.0 * M
 
-var player_spawn := Vector3(1.5, 0.1, 0.0)
-var stalker_spawn := Vector3(52.0, 0.1, 0.0)
-var chase_spawn := Vector3(45.0, 0.1, 0.5)
-var chase_trigger_x := 57.5
-var end_x := 77.6
-var patrol: Array[Vector3] = [Vector3(37, 0, 0.5), Vector3(53.5, 0, 1.5), Vector3(44.5, 0, -0.3), Vector3(50, 0, 2.0)]
-var water_zones: Array[AABB] = []
-var hide_zones: Array[AABB] = []
-var radio_points: Array[Vector3] = [
-	Vector3(14.8, 0.0, 2.2), Vector3(30.8, 0.0, 2.3), Vector3(55.0, 0.0, 2.4),
-	Vector3(74.6, 0.0, 2.4), Vector3(79.6, -1.5, 2.0)]
-## {x, pos}: passing x makes pos the respawn point.
-var checkpoints: Array = []
-## {x0, x1, pos, look}: the fixed camera used while the player's x is in range.
-var camera_zones: Array = []
-## {x, text, dur}: shown once when the player passes x.
-var hints: Array = []
+## {x, pos} in pixels: passing x makes pos the respawn point.
+var checkpoints: Array = [
+	{"x": -9999.0, "pos": LB.px(1.0, 0.05)},
+	{"x": 21.0 * M, "pos": LB.px(21.5, 0.05)},
+	{"x": 39.5 * M, "pos": LB.px(39.8, 0.05)},
+	{"x": 59.0 * M, "pos": LB.px(59.5, 0.05)},
+	{"x": 92.0 * M, "pos": LB.px(92.5, 0.05)},
+	{"x": 119.6 * M, "pos": LB.px(120.6, 0.05)},
+]
+## {x0, x1, zoom, lift, lead}: how the camera frames each stretch (metres).
+var camera_zones: Array = [
+	{"x0": -99.0, "x1": 60.0, "zoom": 1.1, "lift": 3.2, "lead": 1.6},
+	{"x0": 60.0, "x1": 92.0, "zoom": 0.78, "lift": 4.4, "lead": 0.5},
+	{"x0": 92.0, "x1": 126.0, "zoom": 0.95, "lift": 3.1, "lead": 3.0},
+	{"x0": 126.0, "x1": 999.0, "zoom": 1.1, "lift": 2.8, "lead": 1.2},
+]
+## Falling in here drowns you (pixels).
+var death_zones: Array[Rect2] = [Rect2(LB.px(116.0, -0.7), Vector2(3.0, 6.0) * M)]
 
-var crate: RigidBody3D
-var staff_door
-var exit_door
-var service_key
-var bell
+var crates: Array[RigidBody2D] = []
+var crate_yard: RigidBody2D
+var crate_dock: RigidBody2D
+var plate
+var shutter
+var searchlight
 
-var _flicker: Array = []
-var _t := 0.0
+var lane: Node2D
+var _rng := RandomNumberGenerator.new()
 
 
 func build() -> void:
-	nav_region = NavigationRegion3D.new()
-	nav_region.name = "Geometry"
-	add_child(nav_region)
-	geo = nav_region
-	_shell()
-	_lift_lobby()
-	_laundry()
-	_corridor()
-	_kitchen()
-	_stairwell()
+	_rng.seed = 1931
+	_parallax_far()
+	_parallax_mid()
+	_parallax_near()
+	lane = Node2D.new()
+	lane.name = "Lane"
+	add_child(lane)
+	_ground()
+	_garden_path()
+	_service_yard()
+	_loading_dock()
+	_courtyard()
+	_kitchen_yard()
+	_basement()
+	_foreground()
 
 
-## Bakes the walkable area for the stalkers from the static geometry. The
-## Bellhop is 2.2 m tall, so crawl spaces and the gaps under tables are
-## places it cannot follow.
-func bake_navigation() -> void:
-	var nm := NavigationMesh.new()
-	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
-	nm.cell_size = 0.25
-	nm.cell_height = 0.25
-	nm.agent_height = 2.25
-	nm.agent_radius = 0.5
-	nm.agent_max_climb = 0.25
-	nav_region.navigation_mesh = nm
-	nav_region.bake_navigation_mesh(false)
+# --- Parallax backdrop -------------------------------------------------------------
+
+## A parallax layer whose contents are blurred by `blur` (depth of field).
+func _layer(scroll: float, z: int, blur: float) -> Node2D:
+	var p := Parallax2D.new()
+	p.scroll_scale = Vector2(scroll, scroll * 0.6 + 0.4)
+	p.z_index = z
+	add_child(p)
+	if blur <= 0.0:
+		return p
+	return LB.blur_group(p, blur)
 
 
-func _process(delta: float) -> void:
-	_t += delta
-	for f in _flicker:
-		var light: OmniLight3D = f["light"]
-		var base: float = f["base"]
-		match f["mode"]:
-			"flicker":
-				light.light_energy = base * (0.08 if randf() < 0.05 else randf_range(0.85, 1.05))
-			"pulse":
-				light.light_energy = base * (0.55 + 0.45 * sin(_t * 3.0))
+func _fog_band(parent: Node, x0: float, x1: float, y0: float, y1: float, alpha: float) -> void:
+	var pg := Polygon2D.new()
+	pg.polygon = LB.pts([Vector2(x0, y1), Vector2(x1, y1), Vector2(x1, y0), Vector2(x0, y0)])
+	pg.vertex_colors = PackedColorArray([Color(0.75, 0.75, 0.72, 0.0), Color(0.75, 0.75, 0.72, 0.0),
+		Color(0.75, 0.75, 0.72, alpha), Color(0.75, 0.75, 0.72, alpha)])
+	parent.add_child(pg)
 
 
-func _add_light(pos: Vector3, color: Color, energy: float, light_range: float, mode: String = "") -> OmniLight3D:
-	var l := LB.omni(geo, pos, color, energy, light_range)
-	if mode != "":
-		_flicker.append({"light": l, "base": energy, "mode": mode})
-	return l
+func _parallax_far() -> void:
+	var p := _layer(0.2, -30, 2.6)
+	# Distant rooftops, towers and chimneys of the old town.
+	var x := -40.0
+	while x < 80.0:
+		var w := _rng.randf_range(4.0, 9.0)
+		var h := _rng.randf_range(9.0, 19.0)
+		LB.polygon(p, [Vector2(x, -6), Vector2(x + w, -6), Vector2(x + w, h), Vector2(x + w * 0.5, h + _rng.randf_range(0.5, 3.0)), Vector2(x, h)], FAR)
+		if _rng.randf() < 0.4:
+			LB.rect(p, x + w * 0.7, h, x + w * 0.7 + 0.6, h + 2.5, FAR, false)
+		x += w + _rng.randf_range(-1.0, 1.5)
+	_fog_band(p, -40, 90, -6, 7, 0.55)
 
 
-func _shell() -> void:
-	LB.box(geo, Vector3(38.5, -0.25, 0), Vector3(77.4, 0.5, 6.8), FLOOR)
-	var walls := [[0.0, 16.0, LOBBY_WALL], [16.0, 32.0, LAUNDRY_WALL], [32.0, 56.0, CORRIDOR_WALL],
-		[56.0, 76.0, KITCHEN_WALL], [76.0, 80.4, STAIR_WALL]]
-	for w in walls:
-		var a: float = w[0]
-		var b: float = w[1]
-		var c: Color = w[2]
-		LB.box(geo, Vector3((a + b) * 0.5, 2.5, -3.2), Vector3(b - a, 5.0, 0.4), c)
-		# Darker wainscot panelling along the bottom of the back wall.
-		LB.box(geo, Vector3((a + b) * 0.5, 0.6, -2.98), Vector3(b - a, 1.2, 0.04), c.darkened(0.45), false)
-	LB.box(geo, Vector3(40.0, 2.5, 3.2), Vector3(80.8, 5.0, 0.4), INVISIBLE)  # Camera-side wall.
-	LB.box(geo, Vector3(-0.2, 2.5, 0), Vector3(0.4, 5.0, 6.8), LOBBY_WALL)
-	LB.box(geo, Vector3(80.4, 1.0, 0), Vector3(0.4, 8.0, 6.8), STAIR_WALL)
+func _parallax_mid() -> void:
+	var p := _layer(0.45, -20, 1.6)
+	# The hotel: one long, uneven building with towers, gables and chimneys.
+	var x := -30.0
+	while x < 110.0:
+		var w := _rng.randf_range(4.0, 8.0)
+		var h := _rng.randf_range(5.5, 10.0)
+		var roof := _rng.randi() % 3
+		var shape: Array = [Vector2(x - 0.2, -6), Vector2(x + w + 0.2, -6), Vector2(x + w + 0.2, h)]
+		if roof == 0:
+			shape.append(Vector2(x + w * 0.5, h + w * 0.45))  # Gable.
+		elif roof == 1:
+			shape.append_array([Vector2(x + w * 0.65, h), Vector2(x + w * 0.62, h + 3.5), Vector2(x + w * 0.5, h + 5.0), Vector2(x + w * 0.38, h + 3.5), Vector2(x + w * 0.35, h)])  # Spire.
+		shape.append(Vector2(x - 0.2, h))
+		LB.polygon(p, shape, MID)
+		if _rng.randf() < 0.5:
+			LB.rect(p, x + w * 0.2, h, x + w * 0.2 + 0.5, h + 1.6, MID, false)  # Chimney.
+		for wy: float in [1.5, 4.0, 6.5]:
+			if wy < h - 1.2:
+				var wx := x + 0.8
+				while wx < x + w - 1.2:
+					if _rng.randf() < 0.6:
+						var lit := _rng.randf() < 0.08
+						var arch: Array = [Vector2(wx, wy), Vector2(wx + 0.7, wy), Vector2(wx + 0.7, wy + 1.3), Vector2(wx + 0.35, wy + 1.6), Vector2(wx, wy + 1.3)]
+						LB.polygon(p, arch, Color(0.58, 0.58, 0.55) if lit else Color(0.3, 0.3, 0.29))
+					wx += 1.5
+		x += w
+	# Light falling through the fog in shafts.
+	for sx: float in [8.0, 31.0, 58.0, 84.0]:
+		var shaft := LB.polygon(p, [Vector2(sx, 18), Vector2(sx + 3.0, 18), Vector2(sx + 9.0, -2), Vector2(sx + 4.5, -2)], Color(1, 1, 0.95, 0.07))
+		shaft.material = LB.additive()
+	_fog_band(p, -30, 120, -6, 5, 0.5)
 
 
-func _lift_lobby() -> void:
-	# The lift Pell wakes up in.
-	LB.box(geo, Vector3(1.5, 2.75, 0), Vector3(3.0, 0.3, 6.0), METAL)
-	LB.partition(geo, 3.0, -1.2, 1.2, 2.6, METAL, -3.0, 3.0, 2.9, 0.2)
-	LB.box(geo, Vector3(3.15, 1.3, -0.95), Vector3(0.06, 2.6, 0.5), METAL.darkened(0.3), false)
-	LB.box(geo, Vector3(3.15, 1.3, 1.05), Vector3(0.06, 2.6, 0.3), METAL.darkened(0.3), false)
-	# Knee-deep water.
-	water_zones.append(AABB(Vector3(-0.5, -1.0, -3.2), Vector3(11.5, 1.6, 6.4)))
-	LB.box(geo, Vector3(5.25, 0.05, 0), Vector3(11.0, 0.1, 6.0), WATER, false)
-	# Fallen luggage barrier: jump it.
-	LB.box(geo, Vector3(7.6, 0.35, 0), Vector3(1.2, 0.7, 6.0), Color(0.28, 0.16, 0.12))
-	LB.box(geo, Vector3(7.4, 0.9, -2.4), Vector3(0.9, 0.4, 1.0), Color(0.45, 0.32, 0.2))
-	LB.box(geo, Vector3(7.8, 0.85, 2.3), Vector3(0.8, 0.3, 1.0), Color(0.2, 0.28, 0.3))
-	# Collapsed ceiling: only a crawl gap underneath.
-	LB.box(geo, Vector3(13.0, 2.975, 0), Vector3(1.0, 4.05, 6.0), WOOD.darkened(0.2))
-	LB.box(geo, Vector3(13.0, 0.95, 0), Vector3(1.3, 0.12, 6.0), WOOD, false)
-	LB.box(geo, Vector3(12.3, 0.2, -2.5), Vector3(0.5, 0.4, 0.6), Color(0.35, 0.33, 0.3))
-	LB.partition(geo, 16.0, -1.0, 1.0, 2.6, LOBBY_WALL)
-	_add_light(Vector3(1.5, 2.3, 0), Color(0.7, 0.85, 1.0), 1.2, 5.0, "flicker")
-	_add_light(Vector3(9.0, 3.8, -1.0), Color(0.4, 0.7, 0.75), 0.9, 9.0)
-	checkpoints.append({"x": -1.0, "pos": player_spawn})
-	camera_zones.append({"x0": -10.0, "x1": 16.0, "pos": Vector3(8.0, 4.2, 10.5), "look": Vector3(8.0, 1.2, 0)})
-	hints.append({"x": -1.0, "text": "Move: WASD / arrows    Run: Shift (loud)    Crouch: Ctrl    Jump: Space    Use: E", "dur": 7.0})
-	hints.append({"x": 5.0, "text": "Climb over the luggage: [Space] to jump.", "dur": 4.0})
-	hints.append({"x": 10.8, "text": "Too low to walk under. Hold [Ctrl] to crawl.", "dur": 4.0})
+func _parallax_near() -> void:
+	var p := _layer(0.75, -10, 0.8)
+	# Dead garden trees, iron fences and lamp posts between the lane and the hotel.
+	var x := -20.0
+	while x < 130.0:
+		var roll := _rng.randf()
+		if roll < 0.45:
+			_tree(p, x, _rng.randf_range(5.0, 8.5), NEAR)
+		elif roll < 0.7:
+			_fence(p, x, _rng.randf_range(4.0, 8.0))
+		else:
+			LB.rect(p, x, -4, x + 0.15, 4.2, NEAR, false)
+			LB.rect(p, x - 0.35, 4.2, x + 0.5, 4.5, NEAR, false)
+		x += _rng.randf_range(5.0, 10.0)
+	var mound: Array = [Vector2(-30, -6)]
+	var mx := -30.0
+	var phase := _rng.randf() * 10.0
+	while mx < 145.0:
+		# Smooth rolling bushes: a few layered waves plus a little noise.
+		var y := 0.35 + 0.45 * sin(mx * 0.35 + phase) + 0.25 * sin(mx * 0.9 + phase * 2.0) + _rng.randf_range(-0.05, 0.05)
+		mound.append(Vector2(mx, y))
+		mx += 0.4
+	mound.append(Vector2(145, -6))
+	LB.polygon(p, mound, NEAR)
+	_fog_band(p, -30, 140, -6, 2.5, 0.35)
 
 
-func _laundry() -> void:
+func _tree(parent: Node, x: float, height: float, color: Color) -> void:
+	LB.polygon(parent, [Vector2(x - 0.35, -4), Vector2(x + 0.35, -4), Vector2(x + 0.12, height), Vector2(x - 0.1, height)], color)
+	for i in 7:
+		var y := height * _rng.randf_range(0.35, 1.0)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var length := _rng.randf_range(1.2, 3.2)
+		var angle := _rng.randf_range(0.3, 1.0)
+		var line := Line2D.new()
+		var a := LB.px(x, y)
+		var b := a + Vector2(side * cos(angle), -sin(angle)) * length * M
+		var c := b + Vector2(side * 0.5, -0.4).normalized() * length * 0.4 * M
+		line.points = PackedVector2Array([a, b, c])
+		line.width = 7.0
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 1))
+		curve.add_point(Vector2(1, 0.15))
+		line.width_curve = curve
+		line.default_color = color
+		parent.add_child(line)
+
+
+func _fence(parent: Node, x: float, length: float) -> void:
+	LB.rect(parent, x, 1.6, x + length, 1.7, NEAR, false)
+	LB.rect(parent, x, 0.5, x + length, 0.58, NEAR, false)
+	var fx := x
+	while fx <= x + length:
+		LB.polygon(parent, [Vector2(fx - 0.04, -1), Vector2(fx + 0.04, -1), Vector2(fx + 0.04, 1.9), Vector2(fx, 2.05), Vector2(fx - 0.04, 1.9)], NEAR)
+		fx += 0.35
+
+
+func _foreground() -> void:
+	# Big black shapes that sweep past in front of everything.
+	var p := _layer(1.35, 20, 3.2)
+	for x: float in [10.0, 38.0, 66.0, 97.0, 128.0, 160.0, 192.0]:
+		if _rng.randf() < 0.5:
+			# A thick root or trunk rising out of frame.
+			LB.polygon(p, [Vector2(x - 1.2, -3), Vector2(x + 1.0, -3), Vector2(x + 0.4, 12), Vector2(x - 0.3, 12)])
+		else:
+			# Weeds and grass in the dark foreground.
+			for i in 12:
+				var gx := x + _rng.randf_range(-2.0, 2.0)
+				var gh := _rng.randf_range(0.6, 2.2)
+				LB.polygon(p, [Vector2(gx - 0.08, -3), Vector2(gx + 0.08, -3), Vector2(gx + _rng.randf_range(-0.5, 0.5), gh - 0.2)])
+	for x: float in [24.0, 82.0, 145.0]:
+		# A chain hanging from above.
+		LB.rect(p, x, 4.5, x + 0.06, 12.0, LB.BLACK, false)
+		var hook := Polygon2D.new()
+		hook.polygon = LB.ellipse(LB.px(x + 0.03, 4.4), 0.22 * M, 0.22 * M)
+		hook.color = LB.BLACK
+		p.add_child(hook)
+
+
+# --- Play lane -------------------------------------------------------------------------
+
+func _ground() -> void:
+	LB.rect(lane, -6.0, -8.0, -3.0, 12.0)              # Left boundary.
+	LB.rect(lane, -6.0, -8.0, 116.0, 0.0)
+	LB.rect(lane, 116.0, -8.0, 119.0, -3.6)            # Bottom of the flooded gap.
+	LB.rect(lane, 119.0, -8.0, 126.0, 0.0)
 	for i in 4:
-		var x := 17.5 + i * 1.05
-		LB.box(geo, Vector3(x, 0.6, -2.5), Vector3(1.0, 1.2, 1.0), Color(0.6, 0.62, 0.6))
-		var door := LB.mesh(LB.cylinder(0.3, 0.04), Vector3(x, 0.65, -1.98), Color(0.1, 0.12, 0.14))
-		door.rotation.x = PI * 0.5
-		geo.add_child(door)
-	# Tall linen cabinet. The key sits on top: out of reach from the floor.
-	LB.box(geo, Vector3(28.75, 1.1, -2.3), Vector3(3.5, 2.2, 1.4), WOOD)
-	for i in 3:
-		LB.box(geo, Vector3(27.7 + i * 1.05, 1.1, -1.58), Vector3(0.9, 1.9, 0.04), WOOD.lightened(0.1), false)
-	service_key = PickupScript.new()
-	service_key.setup("service_key", "Service key")
-	service_key.position = Vector3(29.6, 2.45, -2.4)
-	geo.add_child(service_key)
-	# The crate you push under the cabinet.
-	crate = RigidBody3D.new()
-	crate.name = "Crate"
-	crate.mass = 5.0
-	crate.lock_rotation = true
-	crate.linear_damp = 1.5
+		LB.rect(lane, 126.0 + i, -8.0, 127.0 + i, -0.3 * (i + 1))
+	LB.rect(lane, 130.0, -8.0, 154.0, -1.2)
+	LB.rect(lane, 152.0, -8.0, 156.0, 12.0)
+	_ground_edge(-3.0, 116.0, 0.0)
+	_ground_edge(119.0, 126.0, 0.0)
+	_ground_edge(130.0, 152.0, -1.2)
+
+
+## Lumpy soil, stones and grass along a flat stretch of ground, so the
+## silhouette never shows a ruler-straight edge.
+func _ground_edge(x0: float, x1: float, top: float) -> void:
+	var edge: Array = [Vector2(x0, top - 0.3)]
+	var x := x0
+	while x < x1:
+		edge.append(Vector2(x, top + _rng.randf_range(-0.02, 0.07)))
+		x += _rng.randf_range(0.3, 0.9)
+	edge.append(Vector2(x1, top + 0.02))
+	edge.append(Vector2(x1, top - 0.3))
+	LB.polygon(lane, edge)
+	x = x0 + 0.2
+	while x < x1 - 0.2:
+		var r := _rng.randf()
+		if r < 0.55:
+			var h := _rng.randf_range(0.08, 0.32)
+			LB.polygon(lane, [Vector2(x - 0.04, top), Vector2(x + 0.04, top), Vector2(x + _rng.randf_range(-0.15, 0.15), top + h)])
+		elif r < 0.62:
+			var stone := Polygon2D.new()
+			stone.polygon = LB.ellipse(LB.px(x, top + 0.02), _rng.randf_range(0.1, 0.25) * M, _rng.randf_range(0.05, 0.1) * M, 10)
+			stone.color = LB.BLACK
+			lane.add_child(stone)
+		x += _rng.randf_range(0.1, 0.45)
+
+
+## Grass on top of a block and a few vines hanging down its sides.
+func _dress(x0: float, x1: float, top: float, vines: int = 2) -> void:
+	var x := x0 + 0.08
+	while x < x1 - 0.08:
+		var h := _rng.randf_range(0.05, 0.16)
+		LB.polygon(lane, [Vector2(x - 0.025, top), Vector2(x + 0.025, top), Vector2(x + _rng.randf_range(-0.1, 0.1), top + h)])
+		x += _rng.randf_range(0.12, 0.4)
+	for i in vines:
+		var vx := x0 + 0.05 if i % 2 == 0 else x1 - 0.05
+		var line := Line2D.new()
+		var length := _rng.randf_range(0.4, minf(1.2, top * 0.8))
+		var pts_v := PackedVector2Array()
+		for k in 6:
+			pts_v.append(LB.px(vx + sin(k * 1.3 + i) * 0.04 + (0.02 if i % 2 == 0 else -0.02), top - length * k / 5.0))
+		line.points = pts_v
+		line.width = 3.0
+		line.default_color = LB.BLACK
+		lane.add_child(line)
+
+
+func _water(x0: float, x1: float, top: float, bottom: float) -> void:
+	var w := LB.polygon(lane, [Vector2(x0, bottom), Vector2(x1, bottom), Vector2(x1, top), Vector2(x0, top)], Color(0.32, 0.33, 0.32, 0.8))
+	w.z_index = 4
+	var shine := LB.rect(lane, x0, top - 0.03, x1, top, Color(0.75, 0.75, 0.72, 0.6), false)
+	shine.z_index = 4
+
+
+func _garden_path() -> void:
+	LB.rect(lane, 6.0, 0.0, 8.0, 0.9)       # Low step: jump.
+	_dress(6.0, 8.0, 0.9, 1)
+	LB.rect(lane, 11.0, 0.0, 14.0, 1.7)     # Garden wall: grab and climb.
+	LB.rect(lane, 10.9, 1.62, 14.1, 1.78)   # Coping stone.
+	_dress(10.9, 14.1, 1.78, 3)
+
+
+func _service_yard() -> void:
+	crate_yard = _crate(24.5, 0.5)
+	plate = PlateScript.new()
+	plate.position = LB.px(31.8, 0.0)
+	lane.add_child(plate)
+	shutter = ShutterScript.new()
+	shutter.position = LB.px(35.2, 1.6)
+	lane.add_child(shutter)
+	LB.rect(lane, 34.8, 3.2, 35.6, 12.0)    # Wall above the shutter.
+	plate.changed.connect(shutter.set_open)
+	# A cable runs from the plate, over a pulley, to the shutter.
+	LB.rect(lane, 31.78, 0.0, 31.84, 3.5, LB.BLACK, false)
+	LB.rect(lane, 31.8, 3.47, 34.8, 3.53, LB.BLACK, false)
+	var pulley := Polygon2D.new()
+	pulley.polygon = LB.ellipse(LB.px(31.8, 3.5), 0.16 * M, 0.16 * M)
+	pulley.color = LB.BLACK
+	lane.add_child(pulley)
+
+
+func _loading_dock() -> void:
+	LB.rect(lane, 41.0, 0.0, 47.0, 1.6)     # Dock: climb it.
+	_dress(41.0, 47.0, 1.6, 2)
+	crate_dock = _crate(44.6, 2.1)
+	LB.rect(lane, 55.0, 0.0, 57.5, 3.2)     # High wall: needs the crate.
+	LB.rect(lane, 54.9, 3.1, 57.6, 3.3)
+	_dress(54.9, 57.6, 3.3, 3)
+
+
+func _courtyard() -> void:
+	searchlight = SearchlightScript.new()
+	searchlight.position = LB.px(76.0, 5.3)
+	lane.add_child(searchlight)
+	var pole := LB.rect(lane, 75.9, 0.0, 76.1, 5.2, Color(0.12, 0.12, 0.12), false)
+	pole.z_index = -1
+	# Laundry carts to hide behind.
+	for x: float in [65.0, 70.5, 81.5, 87.0]:
+		LB.rect(lane, x - 0.6, 0.3, x + 0.6, 1.4)
+		LB.rect(lane, x - 0.7, 1.3, x + 0.7, 1.45, LB.BLACK, false)
+		for wx: float in [-0.4, 0.4]:
+			var wheel := Polygon2D.new()
+			wheel.polygon = LB.ellipse(LB.px(x + wx, 0.15), 0.15 * M, 0.15 * M)
+			wheel.color = LB.BLACK
+			lane.add_child(wheel)
+
+
+func _kitchen_yard() -> void:
+	# The doorway the Bellhop comes out of (just behind the lane).
+	var door := LB.rect(lane, 94.2, 0.0, 95.8, 2.8, Color(0.1, 0.1, 0.1), false)
+	door.z_index = -2
+	var frame := LB.rect(lane, 93.9, 2.8, 96.1, 3.1, Color(0.06, 0.06, 0.06), false)
+	frame.z_index = -2
+	LB.rect(lane, 101.0, 0.0, 101.6, 0.6)     # Bins: jump.
+	LB.rect(lane, 106.0, 0.0, 110.0, 1.2)     # Coal bunker: climb.
+	_dress(106.0, 110.0, 1.2, 2)
+	_water(116.0, 119.0, -0.7, -3.6)
+	# Broken railing at the edge of the gap.
+	LB.rect(lane, 115.7, 0.0, 115.76, 1.1, LB.BLACK, false)
+	LB.rect(lane, 115.7, 1.04, 116.4, 1.1, LB.BLACK, false)
+	LB.rect(lane, 119.2, 0.0, 119.26, 0.8, LB.BLACK, false)
+
+
+func _basement() -> void:
+	var wall := LB.rect(lane, 128.0, -1.2, 154.0, 7.0, Color(0.1, 0.1, 0.1), false)
+	wall.z_index = -3
+	var arch := LB.polygon(lane, [Vector2(140, -1.2), Vector2(142.4, -1.2), Vector2(142.4, 1.0), Vector2(141.2, 1.7), Vector2(140, 1.0)], LB.BLACK)
+	arch.z_index = -2
+	LB.rect(lane, 128.0, 3.2, 156.0, 12.0)   # Low ceiling.
+	_water(130.0, 152.0, -0.55, -1.2)
+
+
+func _crate(x: float, y: float) -> RigidBody2D:
+	var c := RigidBody2D.new()
+	c.add_to_group("crate")
+	c.mass = 25.0
+	c.lock_rotation = true
+	c.linear_damp = 0.5
 	var pm := PhysicsMaterial.new()
-	pm.friction = 0.35
-	crate.physics_material_override = pm
-	var cs := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = Vector3.ONE
+	pm.friction = 0.8
+	c.physics_material_override = pm
+	var cs := CollisionShape2D.new()
+	var sh := RectangleShape2D.new()
+	sh.size = Vector2(M, M)
 	cs.shape = sh
-	crate.add_child(cs)
-	crate.add_child(LB.mesh(BoxMesh.new(), Vector3.ZERO, Color(0.45, 0.32, 0.18), Vector3.ONE))
-	crate.add_child(LB.mesh(BoxMesh.new(), Vector3(0, 0, 0.51), Color(0.3, 0.2, 0.1), Vector3(0.9, 0.12, 0.02)))
-	crate.position = Vector3(23.5, 0.5, 1.0)
-	add_child(crate)
-	# Sheets hanging from a line.
-	for i in 5:
-		LB.box(geo, Vector3(18.5 + i * 1.6, 3.3, -0.5 + (i % 2) * 0.6), Vector3(1.1, 1.2, 0.02), Color(LINEN, 0.85), false)
-	LB.box(geo, Vector3(22.0, 3.92, 0), Vector3(9.0, 0.02, 0.02), Color(0.2, 0.2, 0.2), false)
-	staff_door = DoorScript.new()
-	staff_door.setup(Vector3(0.2, 2.6, 2.0), WOOD.darkened(0.2), "service_key", false,
-		"Locked. A staff door - you need a service key.")
-	staff_door.position = Vector3(32.0, 0, 0)
-	geo.add_child(staff_door)
-	LB.partition(geo, 32.0, -1.0, 1.0, 2.6, LAUNDRY_WALL)
-	_add_light(Vector3(24.0, 4.3, 0), Color(0.85, 0.95, 1.0), 1.6, 11.0, "flicker")
-	checkpoints.append({"x": 16.5, "pos": Vector3(17.0, 0.1, 0.5)})
-	camera_zones.append({"x0": 16.0, "x1": 32.0, "pos": Vector3(24.0, 4.6, 10.5), "look": Vector3(24.0, 1.4, 0)})
-	hints.append({"x": 17.0, "text": "Something glints on top of the linen cabinet.", "dur": 4.0})
-	hints.append({"x": 21.5, "text": "Walk into the crate to push it.", "dur": 4.0})
-
-
-func _corridor() -> void:
-	# Reception desk with the service bell.
-	LB.box(geo, Vector3(34.5, 0.5, -2.4), Vector3(2.0, 1.0, 1.2), WOOD)
-	LB.box(geo, Vector3(34.5, 1.02, -2.4), Vector3(2.1, 0.05, 1.3), WOOD.lightened(0.15), false)
-	bell = BellScript.new()
-	bell.position = Vector3(34.5, 1.05, -2.1)
-	geo.add_child(bell)
-	for tx in [40.0, 49.0]:
-		_table(tx)
-	for i in 4:
-		var sx := 36.0 + i * 6.0
-		LB.box(geo, Vector3(sx, 2.9, -2.9), Vector3(0.2, 0.3, 0.15), BRASS, false)
-		_add_light(Vector3(sx, 2.9, -2.6), Color(1.0, 0.7, 0.4), 0.9, 5.5, "flicker" if i % 2 == 0 else "")
-		LB.box(geo, Vector3(sx + 3.0, 2.4, -2.97), Vector3(1.1, 0.8, 0.04), Color(0.12, 0.1, 0.08), false)
-		LB.box(geo, Vector3(sx + 3.0, 2.4, -2.95), Vector3(0.9, 0.6, 0.02), Color(0.25, 0.3, 0.28), false)
-	LB.box(geo, Vector3(44.0, 0.01, 0.6), Vector3(23.0, 0.02, 2.2), Color(0.35, 0.08, 0.1), false)  # Runner carpet.
-	LB.partition(geo, 56.0, -1.0, 1.0, 2.6, CORRIDOR_WALL)
-	checkpoints.append({"x": 32.6, "pos": Vector3(33.0, 0.1, 1.0)})
-	camera_zones.append({"x0": 32.0, "x1": 44.0, "pos": Vector3(38.0, 4.2, 10.0), "look": Vector3(38.0, 1.2, 0)})
-	camera_zones.append({"x0": 44.0, "x1": 56.0, "pos": Vector3(50.0, 4.2, 10.0), "look": Vector3(50.0, 1.2, 0)})
-	hints.append({"x": 33.0, "text": "Something tall walks these halls. It cannot see you, but it hears everything.", "dur": 5.5})
-	hints.append({"x": 36.0, "text": "Ring the bell to lure it away. Crouch under tables to hide.", "dur": 5.0})
-
-
-func _table(x: float) -> void:
-	LB.box(geo, Vector3(x, 0.92, -1.8), Vector3(1.8, 0.14, 1.6), WOOD)
-	for sx in [-0.8, 0.8]:
-		for sz in [-0.7, 0.7]:
-			LB.box(geo, Vector3(x + sx, 0.43, -1.8 + sz), Vector3(0.08, 0.86, 0.08), WOOD.darkened(0.3), false)
-	LB.box(geo, Vector3(x, 0.66, -0.98), Vector3(1.84, 0.42, 0.03), Color(LINEN, 0.92), false)  # Tablecloth.
-	LB.box(geo, Vector3(x - 0.3, 1.1, -1.9), Vector3(0.2, 0.22, 0.2), Color(0.5, 0.5, 0.55), false)
-	hide_zones.append(AABB(Vector3(x - 0.9, -0.5, -2.7), Vector3(1.8, 1.4, 1.75)))
-
-
-func _kitchen() -> void:
-	# Prep counter: jump over it, or go round the front.
-	LB.box(geo, Vector3(60.6, 0.55, -0.8), Vector3(1.2, 1.1, 4.4), METAL)
-	# Pot rack wall: crawl under it. The Bellhop must detour round the back.
-	LB.box(geo, Vector3(66.5, 2.9, 0.9), Vector3(1.0, 4.2, 4.2), Color(0.38, 0.3, 0.22))
-	LB.box(geo, Vector3(66.5, 0.86, 0.9), Vector3(1.1, 0.12, 4.3), METAL, false)
-	for i in 4:
-		for side in [-1.0, 1.0]:
-			var pot := LB.mesh(LB.cylinder(0.17, 0.24), Vector3(66.5 + side * 0.68, 1.35 + (i % 2) * 0.45, -0.5 + i * 0.95),
-				Color(0.55, 0.38, 0.25))
-			geo.add_child(pot)
-	LB.box(geo, Vector3(71.0, 0.5, -2.6), Vector3(3.0, 1.0, 0.8), Color(0.2, 0.2, 0.2))  # Stoves.
-	exit_door = DoorScript.new()
-	exit_door.setup(Vector3(0.25, 2.6, 2.0), METAL.darkened(0.4), "", true)
-	exit_door.position = Vector3(76.0, 0, 0)
-	geo.add_child(exit_door)
-	LB.partition(geo, 76.0, -1.0, 1.0, 2.6, KITCHEN_WALL)
-	_add_light(Vector3(61.0, 4.3, 0.5), Color(0.9, 1.0, 0.9), 1.6, 11.0, "flicker")
-	_add_light(Vector3(70.0, 4.0, -2.0), Color(1.0, 0.15, 0.1), 1.5, 10.0, "pulse")
-	checkpoints.append({"x": 56.4, "pos": Vector3(56.9, 0.1, 0.0)})
-	camera_zones.append({"x0": 56.0, "x1": 76.0, "pos": Vector3(66.0, 5.0, 12.5), "look": Vector3(66.0, 1.2, 0)})
-	hints.append({"x": 63.5, "text": "Crawl under the pot rack! [Ctrl]", "dur": 3.0})
-	hints.append({"x": 73.0, "text": "[E] Heave the door open!", "dur": 3.0})
-
-
-func _stairwell() -> void:
-	for i in 6:
-		var top := -0.25 * (i + 1)
-		LB.box(geo, Vector3(77.45 + i * 0.5, top - 1.0, 0), Vector3(0.5, 2.0, 6.0), Color(0.25, 0.25, 0.24))
-	LB.box(geo, Vector3(80.0, -2.0, 0), Vector3(1.0, 1.0, 6.0), FLOOR)
-	_add_light(Vector3(79.0, -0.5, 0), Color(0.3, 0.8, 0.6), 1.0, 6.0, "pulse")
-	camera_zones.append({"x0": 76.0, "x1": 999.0, "pos": Vector3(78.0, 3.0, 8.0), "look": Vector3(78.5, -0.3, 0)})
+	c.add_child(cs)
+	var pg := Polygon2D.new()
+	var h := M * 0.5
+	pg.polygon = PackedVector2Array([Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)])
+	pg.color = LB.BLACK
+	c.add_child(pg)
+	# Faint plank lines.
+	for i in 2:
+		var line := Polygon2D.new()
+		var ly := -h + (i + 1) * M / 3.0
+		line.polygon = PackedVector2Array([Vector2(-h + 4, ly), Vector2(h - 4, ly), Vector2(h - 4, ly + 1.5), Vector2(-h + 4, ly + 1.5)])
+		line.color = Color(0.1, 0.1, 0.1)
+		c.add_child(line)
+	c.position = LB.px(x, y)
+	lane.add_child(c)
+	crates.append(c)
+	return c

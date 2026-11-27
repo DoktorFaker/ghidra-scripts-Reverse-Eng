@@ -1,233 +1,282 @@
-extends CharacterBody3D
-## Pell, the night courier. Camera-relative movement for fixed cameras,
-## crouch/crawl, jumping, crate pushing, and the noise the Bellhop listens for.
+extends CharacterBody2D
+## Pell: a small hooded figure. Run, jump, grab ledges and climb up, and
+## hold [grab] to push or pull crates. The body is drawn and animated by
+## pell_rig.gd.
 
-const LB := preload("res://scripts/level_builder.gd")
+const PellRig := preload("res://scripts/pell_rig.gd")
+const M := 64.0
 
-const WALK_SPEED := 3.2
-const RUN_SPEED := 5.4
-const CROUCH_SPEED := 1.7
-const ACCEL := 28.0
-const JUMP_VELOCITY := 6.0
-const GRAVITY := 12.0
-const STAND_HEIGHT := 1.2
-const CROUCH_HEIGHT := 0.6
-const RADIUS := 0.28
-const PUSH_SPEED := 1.8  # Crates move slower than walking: they feel heavy.
-const WATER_SLOW := 0.65
+const SPEED := 4.2 * M
+const PUSH_SPEED := 1.9 * M
+const ACCEL := 30.0 * M
+const AIR_ACCEL := 16.0 * M
+const JUMP_VELOCITY := 6.4 * M
+const GRAVITY := 16.0 * M
+const HEIGHT := 1.15 * M
+const RADIUS := 0.22 * M
+const CLIMB_TIME := 0.55
+const REACH_MIN := 0.5 * M  # Ledges lower than this you simply jump onto.
+const REACH_MAX := 1.6 * M  # Hands reach this far above the feet.
 
-# How far (metres) each sound carries. Crouch-walking makes no noise.
-const NOISE_WALK := 3.5
-const NOISE_RUN := 9.0
-const NOISE_LAND := 4.0
-const NOISE_HARD_LAND := 7.0
-const WATER_NOISE_MULT := 1.4
+enum Mode { NORMAL, CLIMB, DEAD }
 
-var crouching := false
-var hidden := false
+var mode: Mode = Mode.NORMAL
+var dead := false
+var facing := 1.0
 var frozen := false
-var in_water := false
-var water_zones: Array[AABB] = []
-var hide_zones: Array[AABB] = []
+var grabbed: RigidBody2D = null
 
-var _shape: CapsuleShape3D
-var _col: CollisionShape3D
-var _visual: Node3D
-var _step_timer := 0.0
+var _grab_offset := 0.0
+var _intended_vx := 0.0
 var _jump_buffer := 0.0
 var _coyote := 0.0
 var _was_on_floor := true
 var _fall_speed := 0.0
-var _anim_t := 0.0
+var _step_timer := 0.0
+var _climb_t := 0.0
+var _climb_start := Vector2.ZERO
+var _climb_hang := Vector2.ZERO
+var _climb_to := Vector2.ZERO
+
+var _rig
+var _death_tw: Tween
 
 
 func _ready() -> void:
 	add_to_group("player")
-	floor_snap_length = 0.2
-	_shape = CapsuleShape3D.new()
-	_shape.radius = RADIUS
-	_shape.height = STAND_HEIGHT
-	_col = CollisionShape3D.new()
-	_col.shape = _shape
-	_col.position.y = STAND_HEIGHT * 0.5
-	add_child(_col)
-	_build_visual()
+	floor_snap_length = 0.25 * M
+	var shape := CapsuleShape2D.new()
+	shape.radius = RADIUS
+	shape.height = HEIGHT
+	var col := CollisionShape2D.new()
+	col.shape = shape
+	col.position.y = -HEIGHT * 0.5
+	add_child(col)
+	_rig = PellRig.new()
+	add_child(_rig)
 
 
 func _physics_process(delta: float) -> void:
+	match mode:
+		Mode.DEAD:
+			velocity.x = move_toward(velocity.x, 0.0, ACCEL * delta)
+			velocity.y += GRAVITY * delta
+			move_and_slide()
+			_animate(delta)
+			return
+		Mode.CLIMB:
+			_process_climb(delta)
+			_animate(delta)
+			return
+
 	if is_on_floor():
-		_coyote = 0.12
+		_coyote = 0.1
 	else:
-		velocity.y -= GRAVITY * delta
-		_fall_speed = maxf(_fall_speed, -velocity.y)
+		velocity.y += GRAVITY * delta
+		_fall_speed = maxf(_fall_speed, velocity.y)
 		_coyote -= delta
 	_jump_buffer -= delta
 
-	if frozen:
-		velocity.x = move_toward(velocity.x, 0.0, ACCEL * delta)
-		velocity.z = move_toward(velocity.z, 0.0, ACCEL * delta)
-		move_and_slide()
-		return
-
-	_update_crouch()
-	if Input.is_action_just_pressed("jump"):
+	var input := 0.0 if frozen else Input.get_axis("move_left", "move_right")
+	if not frozen and Input.is_action_just_pressed("jump"):
 		_jump_buffer = 0.15
+	_update_grab()
+	if grabbed == null and absf(input) > 0.1:
+		facing = signf(input)
 
-	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	var dir := _camera_relative(input_dir)
-	in_water = _inside_any(water_zones, global_position + Vector3.UP * 0.1)
-	var running := Input.is_action_pressed("run") and not crouching
-	var speed := CROUCH_SPEED if crouching else (RUN_SPEED if running else WALK_SPEED)
-	if in_water:
-		speed *= WATER_SLOW
-	velocity.x = move_toward(velocity.x, dir.x * speed, ACCEL * delta)
-	velocity.z = move_toward(velocity.z, dir.z * speed, ACCEL * delta)
-
-	if _jump_buffer > 0.0 and _coyote > 0.0 and not crouching:
-		velocity.y = JUMP_VELOCITY
+	var target := input * (PUSH_SPEED if grabbed != null else SPEED)
+	velocity.x = move_toward(velocity.x, target, (ACCEL if is_on_floor() else AIR_ACCEL) * delta)
+	if _jump_buffer > 0.0 and _coyote > 0.0 and grabbed == null:
+		velocity.y = -JUMP_VELOCITY
+		_rig.on_jump()
 		_jump_buffer = 0.0
 		_coyote = 0.0
+		Game.sound.emit("jump", global_position)
+	_intended_vx = velocity.x
 
 	move_and_slide()
-	_push_bodies()
-	_footsteps(delta, running)
+	_drive_grabbed()
+	if not is_on_floor():
+		_try_ledge(input)
 	_landing()
-	hidden = crouching and _inside_any(hide_zones, global_position + Vector3.UP * 0.3)
-	_animate(delta, dir)
+	_footsteps(delta)
+	_animate(delta)
 
 
-func respawn(pos: Vector3) -> void:
+## Height of Pell's feet in metres (y up), handy for level logic and tests.
+func feet_m() -> Vector2:
+	return Vector2(global_position.x / M, -global_position.y / M)
+
+
+# --- Dying ---------------------------------------------------------------------
+
+func die(cause: String) -> void:
+	if dead:
+		return
+	dead = true
+	mode = Mode.DEAD
+	_release()
+	if _death_tw:
+		_death_tw.kill()
+	_death_tw = create_tween()
+	_rig.limp = true
+	if cause == "drowned":
+		_rig.drowning = true
+		_death_tw.tween_property(_rig, "position:y", 1.4 * M, 1.6).set_ease(Tween.EASE_IN)
+	else:
+		# Topples forward from the feet and crumples.
+		_death_tw.tween_property(_rig, "rotation", 1.35 * facing, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_death_tw.parallel().tween_property(_rig, "position:y", 0.12 * M, 0.45).set_ease(Tween.EASE_IN)
+	Game.player_died.emit(cause)
+
+
+func respawn(pos: Vector2) -> void:
+	if _death_tw:
+		_death_tw.kill()
+	_release()
 	global_position = pos
-	velocity = Vector3.ZERO
+	velocity = Vector2.ZERO
+	mode = Mode.NORMAL
+	dead = false
 	frozen = false
+	facing = 1.0
 	_fall_speed = 0.0
 	_was_on_floor = true
-	if crouching and can_stand():
-		_set_crouch(false)
+	_rig.facing = facing
+	_rig.reset()
 
 
-func can_stand() -> bool:
-	return not test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT + 0.02))
+# --- Ledges ----------------------------------------------------------------------
+
+func _try_ledge(input: float) -> void:
+	if input * facing < 0.3 or velocity.y < -3.5 * M or frozen:
+		return
+	var p := global_position
+	var hit := _ray(p + Vector2(0, -0.75 * M), p + Vector2(facing * 0.55 * M, -0.75 * M))
+	if hit.is_empty():
+		hit = _ray(p + Vector2(0, -0.35 * M), p + Vector2(facing * 0.55 * M, -0.35 * M))
+		if hit.is_empty():
+			return
+	var wall_x: float = hit.position.x
+	var probe_x := wall_x + facing * 0.3 * M
+	var down := _ray(Vector2(probe_x, p.y - REACH_MAX - 0.4 * M), Vector2(probe_x, p.y - 0.2 * M))
+	if down.is_empty():
+		return
+	var top: float = down.position.y
+	var rel := p.y - top
+	if rel < REACH_MIN or rel > REACH_MAX:
+		return
+	if not _ray(Vector2(probe_x, top - 0.05 * M), Vector2(probe_x, top - HEIGHT)).is_empty():
+		return  # No room to stand up there.
+	_release()
+	mode = Mode.CLIMB
+	_climb_t = 0.0
+	velocity = Vector2.ZERO
+	_climb_start = p
+	var hang_y := clampf(p.y, top + 0.3 * M, top + 1.05 * M)
+	_climb_hang = Vector2(wall_x - facing * (RADIUS + 2.0), hang_y)
+	_climb_to = Vector2(wall_x + facing * 0.4 * M, top - 2.0)
+	Game.sound.emit("ledge", global_position)
 
 
-func _update_crouch() -> void:
-	var want := Input.is_action_pressed("crouch")
-	if want and not crouching:
-		_set_crouch(true)
-	elif not want and crouching and can_stand():
-		_set_crouch(false)
+func _process_climb(delta: float) -> void:
+	_climb_t += delta
+	var t := _climb_t / CLIMB_TIME
+	if t < 0.2:
+		global_position = _climb_start.lerp(_climb_hang, t / 0.2)
+	elif t < 0.75:
+		var u := smoothstep(0.0, 1.0, (t - 0.2) / 0.55)
+		global_position = Vector2(_climb_hang.x, lerpf(_climb_hang.y, _climb_to.y, u))
+	elif t < 1.0:
+		global_position = Vector2(lerpf(_climb_hang.x, _climb_to.x, (t - 0.75) / 0.25), _climb_to.y)
+	else:
+		global_position = _climb_to
+		velocity = Vector2.ZERO
+		mode = Mode.NORMAL
+		_was_on_floor = true
+		_fall_speed = 0.0
 
 
-func _set_crouch(c: bool) -> void:
-	crouching = c
-	var h := CROUCH_HEIGHT if c else STAND_HEIGHT
-	_shape.height = h
-	_col.position.y = h * 0.5
+func _ray(a: Vector2, b: Vector2) -> Dictionary:
+	var q := PhysicsRayQueryParameters2D.create(a, b)
+	q.exclude = [get_rid()]
+	return get_world_2d().direct_space_state.intersect_ray(q)
 
 
-## Converts stick/keys into world direction relative to the active fixed camera,
-## so "up" always means "away from the camera".
-func _camera_relative(v: Vector2) -> Vector3:
-	var cam := get_viewport().get_camera_3d()
-	if cam == null:
-		return Vector3(v.x, 0.0, v.y)
-	var basis := cam.global_transform.basis
-	var fwd := -basis.z
-	fwd.y = 0.0
-	var right := basis.x
-	right.y = 0.0
-	var d := right.normalized() * v.x + fwd.normalized() * -v.y
-	return d.limit_length(1.0)
+# --- Crates ------------------------------------------------------------------------
+
+func _update_grab() -> void:
+	var want := Input.is_action_pressed("grab") and not frozen
+	if grabbed != null:
+		if not want or not is_on_floor() or not is_instance_valid(grabbed) or grabbed.linear_velocity.y > 1.5 * M:
+			_release()
+		return
+	if want and is_on_floor():
+		var p := global_position + Vector2(0, -0.5 * M)
+		var hit := _ray(p, p + Vector2(facing * (RADIUS + 0.4 * M), 0))
+		if not hit.is_empty() and hit.collider is RigidBody2D and (hit.collider as Node).is_in_group("crate"):
+			grabbed = hit.collider
+			_grab_offset = grabbed.global_position.x - global_position.x
+			add_collision_exception_with(grabbed)
+			grabbed.add_collision_exception_with(self)
+			Game.sound.emit("grab", global_position)
 
 
-func _push_bodies() -> void:
-	for i in get_slide_collision_count():
-		var c := get_slide_collision(i)
-		var body := c.get_collider()
-		if body is RigidBody3D:
-			var n := c.get_normal()
-			if absf(n.y) > 0.5:
-				continue
-			var rb := body as RigidBody3D
-			var push := Vector3(-n.x, 0.0, -n.z).normalized()
-			var along := rb.linear_velocity.dot(push)
-			if along < PUSH_SPEED:
-				rb.apply_central_impulse(push * (PUSH_SPEED - along) * rb.mass * 0.5)
+func _drive_grabbed() -> void:
+	if grabbed == null:
+		return
+	var limit := 0.08 * M
+	var err := global_position.x + _grab_offset - grabbed.global_position.x
+	if absf(err) > limit:
+		# The crate is stuck against something: hold Pell back.
+		global_position.x = grabbed.global_position.x - _grab_offset + signf(err) * limit
+		velocity.x = 0.0
+		err = signf(err) * limit
+	var v := grabbed.linear_velocity
+	v.x = clampf(_intended_vx + err * 8.0, -4.0 * M, 4.0 * M)
+	grabbed.linear_velocity = v
 
 
-func _footsteps(delta: float, running: bool) -> void:
-	var hspeed := Vector2(velocity.x, velocity.z).length()
-	if not is_on_floor() or hspeed < 0.6:
-		_step_timer = 0.1
+func _release() -> void:
+	if grabbed != null and is_instance_valid(grabbed):
+		remove_collision_exception_with(grabbed)
+		grabbed.remove_collision_exception_with(self)
+	grabbed = null
+
+
+# --- Sounds ------------------------------------------------------------------------
+
+func _footsteps(delta: float) -> void:
+	if not is_on_floor() or absf(velocity.x) < 0.5 * M:
+		_step_timer = 0.05
 		return
 	_step_timer -= delta
-	if _step_timer > 0.0:
-		return
-	if crouching:
-		_step_timer = 0.55
-		return
-	_step_timer = 0.3 if running else 0.45
-	var r := NOISE_RUN if running else NOISE_WALK
-	if in_water:
-		r *= WATER_NOISE_MULT
-		Game.sound.emit("splash", global_position)
-	else:
-		Game.sound.emit("step_run" if running else "step", global_position)
-	Game.make_noise(global_position, r)
+	if _step_timer <= 0.0:
+		_step_timer = 0.5 if grabbed != null else 0.3
+		Game.sound.emit("scrape" if grabbed != null else "step", global_position)
 
 
 func _landing() -> void:
 	var on_floor := is_on_floor()
-	if on_floor and not _was_on_floor:
-		if _fall_speed > 9.0:
-			Game.make_noise(global_position, NOISE_HARD_LAND)
-			Game.sound.emit("land_hard", global_position)
-		elif _fall_speed > 3.0:
-			Game.make_noise(global_position, NOISE_LAND)
+	if on_floor and not _was_on_floor and _fall_speed > 2.0 * M:
+		_rig.on_land(_fall_speed / M)
+		if _fall_speed > 3.0 * M:
 			Game.sound.emit("land", global_position)
 	if on_floor:
 		_fall_speed = 0.0
 	_was_on_floor = on_floor
 
 
-func _inside_any(zones: Array[AABB], p: Vector3) -> bool:
-	for a in zones:
-		if a.has_point(p):
-			return true
-	return false
+# --- Look and animation --------------------------------------------------------------
 
-
-func _animate(delta: float, dir: Vector3) -> void:
-	if dir.length() > 0.1:
-		_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(dir.x, dir.z), 1.0 - exp(-12.0 * delta))
-	var target_scale := 0.55 if crouching else 1.0
-	_visual.scale.y = lerpf(_visual.scale.y, target_scale, 1.0 - exp(-15.0 * delta))
-	var hspeed := Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and hspeed > 0.3:
-		_anim_t += delta * hspeed * 2.4
-		_visual.position.y = absf(sin(_anim_t)) * 0.04
-	else:
-		_visual.position.y = lerpf(_visual.position.y, 0.0, 0.3)
-
-
-func _build_visual() -> void:
-	# Yellow raincoat, deep hood, courier bag: a readable silhouette in the dark.
-	_visual = Node3D.new()
-	add_child(_visual)
-	var coat := Color(0.86, 0.66, 0.1)
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.26
-	capsule.height = 0.95
-	_visual.add_child(LB.mesh(capsule, Vector3(0, 0.48, 0), coat))
-	_visual.add_child(LB.mesh(LB.sphere(0.22), Vector3(0, 1.0, -0.01), coat))
-	_visual.add_child(LB.mesh(LB.sphere(0.15, 0.22), Vector3(0, 0.98, 0.1), Color(0.05, 0.05, 0.06)))
-	for s in [-1.0, 1.0]:
-		_visual.add_child(LB.mesh(LB.sphere(0.022), Vector3(0.055 * s, 1.0, 0.24),
-			Color(0.9, 0.88, 0.75), Vector3.ONE, Color(0.6, 0.55, 0.4)))
-	_visual.add_child(LB.mesh(BoxMesh.new(), Vector3(0, 0.6, -0.27), Color(0.32, 0.2, 0.12), Vector3(0.36, 0.32, 0.14)))
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 1.1, 0.35)
-	lamp.light_color = Color(1.0, 0.85, 0.6)
-	lamp.light_energy = 0.55
-	lamp.omni_range = 3.8
-	add_child(lamp)
+func _animate(delta: float) -> void:
+	_rig.facing = facing
+	var mode_name := "normal"
+	if mode == Mode.DEAD:
+		mode_name = "dead"
+	elif mode == Mode.CLIMB:
+		mode_name = "climb"
+	_rig.animate(delta, {
+		"vx": velocity.x, "vy": velocity.y, "on_floor": is_on_floor(), "mode": mode_name,
+		"climb_t": clampf(_climb_t / CLIMB_TIME, 0.0, 1.0), "grab": grabbed != null,
+	})

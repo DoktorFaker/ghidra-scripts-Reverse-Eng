@@ -1,5 +1,6 @@
 extends Node
-## Placeholder audio, synthesised in code so the project needs no sound files.
+## Placeholder audio (wind, footsteps, machinery), synthesised in code so the
+## project needs no sound files.
 ## Swap any of these for recorded sounds later.
 
 const RATE := 22050.0
@@ -16,6 +17,7 @@ var chime_wav: AudioStreamWAV
 
 var _hum_pb: AudioStreamGeneratorPlayback
 var _hum_t := 0.0
+var _brown := 0.0
 var _beat_pb: AudioStreamGeneratorPlayback
 var _beat_t := 0.0
 var _beat_level := 0.0
@@ -41,6 +43,13 @@ func _ready() -> void:
 	chime_wav = _wav(0.8, func(t: float) -> float:
 		return (sin(TAU * 880.0 * t) * exp(-t * 5.0) + sin(TAU * 1320.0 * t) * exp(-maxf(0.0, t - 0.12) * 5.0) * float(t > 0.12)) * 0.3)
 
+	var amb := AudioStreamPlayer.new()
+	amb.stream = _generator()
+	amb.volume_db = -6.0
+	add_child(amb)
+	amb.play()
+	_hum_pb = amb.get_stream_playback()
+
 	var beat := AudioStreamPlayer.new()
 	beat.stream = _generator()
 	beat.volume_db = -2.0
@@ -48,18 +57,6 @@ func _ready() -> void:
 	beat.play()
 	_beat_pb = beat.get_stream_playback()
 	Game.sound.connect(_on_sound)
-
-
-## Gives the guiding radio its positional hum.
-func attach_hum(radio: Node3D) -> void:
-	var hum := AudioStreamPlayer3D.new()
-	hum.stream = _generator()
-	hum.unit_size = 3.0
-	hum.max_distance = 26.0
-	hum.position.y = 0.3
-	radio.add_child(hum)
-	hum.play()
-	_hum_pb = hum.get_stream_playback()
 
 
 func play(stream: AudioStream, volume_db: float = 0.0, pitch: float = 1.0) -> void:
@@ -72,30 +69,32 @@ func play(stream: AudioStream, volume_db: float = 0.0, pitch: float = 1.0) -> vo
 	p.play()
 
 
-func _on_sound(sound_name: String, _pos: Vector3) -> void:
+func _on_sound(sound_name: String, _pos: Vector2) -> void:
 	match sound_name:
 		"step": play(step_wav, -14.0, randf_range(0.9, 1.1))
-		"step_run": play(step_wav, -6.0, randf_range(1.0, 1.2))
-		"splash": play(splash_wav, -8.0, randf_range(0.9, 1.15))
+		"scrape": play(splash_wav, -10.0, randf_range(0.5, 0.6))
+		"jump": play(step_wav, -12.0, 1.3)
 		"land": play(step_wav, -5.0, 0.8)
-		"land_hard": play(step_wav, 0.0, 0.6)
-		"bell": play(bell_wav, -3.0)
-		"door": play(creak_wav, -6.0, 1.2)
-		"heavy_door": play(creak_wav, -2.0, 0.7)
+		"ledge": play(step_wav, -8.0, 0.7)
+		"grab": play(step_wav, -10.0, 1.6)
+		"clunk": play(slam_wav, -10.0, 1.6)
+		"shutter": play(creak_wav, -3.0, 0.6)
+		"alarm": play(bell_wav, 0.0, 0.5)
 		"slam": play(slam_wav, 0.0)
 		"caught": play(sting_wav, -1.0)
-		"pickup": play(chime_wav, -6.0)
+		"spotted": play(sting_wav, -1.0, 1.2)
+		"drowned": play(splash_wav, 0.0, 0.5)
 
 
 func _process(_delta: float) -> void:
 	_beat_level = move_toward(_beat_level, 1.0 if chase else 0.0, 0.02)
 	if _hum_pb != null:
+		# Wind: slowly wandering brown noise over a very low drone.
 		for i in _hum_pb.get_frames_available():
 			_hum_t = fmod(_hum_t + 1.0 / RATE, 20.0)
-			var t := _hum_t
-			var s := 0.12 * sin(TAU * 55.0 * t) + 0.07 * sin(TAU * 110.0 * t + 0.5) \
-				+ 0.04 * sin(TAU * 165.0 * t) + randf_range(-0.035, 0.035)
-			s *= 0.7 + 0.3 * sin(TAU * 0.3 * t)
+			_brown = clampf(_brown + randf_range(-1.0, 1.0) * 0.02, -1.0, 1.0) * 0.996
+			var gust := 0.6 + 0.4 * sin(TAU * 0.07 * _hum_t) * sin(TAU * 0.11 * _hum_t + 1.0)
+			var s := _brown * 0.5 * gust + 0.05 * sin(TAU * 41.0 * _hum_t) + 0.03 * sin(TAU * 61.5 * _hum_t)
 			_hum_pb.push_frame(Vector2(s, s))
 	if _beat_pb != null:
 		for i in _beat_pb.get_frames_available():

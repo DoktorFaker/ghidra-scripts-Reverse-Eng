@@ -1,73 +1,75 @@
 # Below the Waterline
 
-An original fixed-camera horror adventure, built in Godot 4.6. Status: **playable prototype of Chapter 1**.
+An original 2D puzzle-platformer in a monochrome silhouette style, built in Godot 4.6.
+Status: **playable prototype of Chapter 1**.
 
-Pell, a night courier, wakes up in a flooded hotel lift and follows the hum of an old radio deeper into
-the Grand Marlowe Hotel, which is slowly sinking. Nothing here can be fought. You crawl, climb, hide, and run.
+A small hooded figure, Pell, crosses the grounds of the sinking Grand Marlowe Hotel at night.
+There are no words. You run, climb, push and hide, and if something catches you, you try again
+from a moment earlier.
 
-![Laundry](docs/02_laundry.jpg)
-![The Bellhop in the guest corridor](docs/03_corridor_bellhop.jpg)
-![Kitchen chase](docs/05_kitchen_chase.jpg)
+![Garden path](docs/01_garden.jpg)
+![Searchlight courtyard](docs/04_courtyard.jpg)
+![The Bellhop gives chase](docs/05_chase.jpg)
 
 ## Play it
 
-1. Install [Godot 4.6](https://godotengine.org/download) (the standard build; no C#/.NET needed).
-2. In the Project Manager choose **Import**, and pick `game/project.godot`.
-3. Press **F5** (Run Project).
+1. Install [Godot 4.6](https://godotengine.org/download) (the standard build, not .NET).
+2. In the Project Manager choose **Import** and pick `game/project.godot`.
+3. Press **F5**.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
-| Move | WASD / arrow keys | Left stick / D-pad |
-| Run (loud) | Shift | RB |
-| Crouch / crawl (silent) | Ctrl or C | B |
-| Jump | Space | A |
-| Use | E | X |
+| Move | A / D or arrow keys | Left stick / D-pad |
+| Jump | Space, W or Up | A |
+| Grab (hold): push and pull crates | E, Shift or Ctrl | X or RB |
 | Pause | Esc or P | Start |
 
-## Chapter 1: The Grand Marlowe Hotel
+Jump at a wall while holding toward it to grab its edge and climb up.
 
-| Area | What you do |
+## Chapter 1
+
+| Stretch | What happens |
 |---|---|
-| Flooded lift lobby | Wade through water, jump fallen luggage, crawl under a collapsed ceiling. |
-| Laundry | Push a crate to the linen cabinet, climb up, take the service key, unlock the staff door. |
-| Guest corridor | **The Bellhop** patrols. It is blind and hunts by sound: walking is heard nearby, running far away, crawling not at all. Ring the reception bell to lure it, or hide under the tables. |
-| Kitchen | The door slams and the chase begins. Jump the counter, crawl under the pot rack (the Bellhop must go the long way round), heave the heavy door open. |
-| Service stairs | Down, below the waterline. End of the chapter. |
+| Garden path | Jump the step, grab the top of the garden wall and climb over. |
+| Service yard | A shutter blocks the way. Grab the crate and push it onto the pressure plate to lift it. |
+| Loading dock | The wall is too high. Push the crate off the dock, push it to the wall, climb it. |
+| Courtyard | A lamp on a pole sweeps the ground. Wait behind the laundry carts until the beam passes. |
+| Kitchen yard | The Bellhop bursts out of a door. Run, vault the bins, climb the coal bunker and jump the flooded gap. It can't follow across. |
+| Basement steps | Down into the water and through the drain. |
 
-If the Bellhop touches you, you restart from the last room you entered.
+## The look
+
+- **Depth:** grey parallax layers (the town, the hotel, the garden) scroll at different speeds and are drawn out of focus. Black shapes in the foreground pass in front, blurred.
+- **Film:** a full-screen pass turns everything monochrome and adds a contrast curve, soft focus at the edges, a heavy vignette, grain, flicker and the odd scratch.
+- **Pell:** smooth curved shapes on a jointed skeleton, animated in code. It has a full run cycle with knee lift, toe-off, hip bob and arm swing; idle breathing and glances; turning; jump take-off, tuck and falling flail; landing squash; push and pull poses; a ledge hang and climb; and deaths. The coat hem and hood tip are on springs, so they trail and bounce.
+
+![Pell's poses](docs/pell_poses.jpg)
 
 ## How it is built
 
-Everything is made in code with placeholder art (coloured boxes, synthesised sound), so the
-project has no asset files yet. Each piece can be swapped for real models and audio later.
+Everything is generated in code, so there are no art or sound files yet.
 
 | File | Purpose |
 |---|---|
-| `scripts/main.gd` | Runs a chapter: fixed cameras, checkpoints, hints, interaction, chase, ending |
-| `scripts/chapter1.gd` | Chapter 1 layout, lights, camera zones, hide spots, checkpoints |
-| `scripts/player.gd` | Movement relative to the fixed camera, crouch, jump, crate pushing, footstep noise |
-| `scripts/stalker.gd` | Pursuer AI: patrol, investigate noise, listen, chase. It can use hearing, sight or both. |
-| `scripts/door.gd`, `pickup.gd`, `bell.gd` | Things you can use |
-| `scripts/radio.gd` | The humming radio that leads the way |
-| `scripts/sfx.gd` | Placeholder sounds generated in code |
-| `scripts/hud.gd` | Hints, prompts, fades, vignette and grain |
-| `scripts/game.gd` | Global state (autoload `Game`): input map, noise events, inventory, pause |
+| `scripts/main.gd` | Runs the chapter: sky, follow camera, dust, checkpoints, deaths, chase, ending |
+| `scripts/chapter1.gd` | Level layout, parallax layers, crates, plate, shutter, searchlight |
+| `scripts/player.gd` | Pell's movement: run, jump, ledge grab and climb, grabbing crates |
+| `scripts/pell_rig.gd` | Pell's body shapes and all of the animation |
+| `scripts/bellhop.gd` | The pursuer: emerges, chases, can't climb high or cross gaps |
+| `scripts/searchlight.gd` | The sweeping lamp and its line-of-sight check |
+| `scripts/plate.gd`, `shutter.gd` | Pressure plate and the shutter it lifts |
+| `scripts/hud.gd` | Film effect, fades, titles, pause |
+| `scripts/sfx.gd` | Wind, footsteps, machinery and stingers, synthesised in code |
+| `scripts/level_builder.gd` | Shape helpers and the depth-of-field blur |
 
 ## Tests
 
-An automated playtest drives the real game with simulated input and checks every obstacle,
-puzzle and Bellhop behaviour (42 checks):
+An automated playtest drives the real game with simulated input through every obstacle,
+puzzle and danger (30 checks):
 
 ```bash
 godot --headless --path game --import
 godot --headless --path game res://tests/run_tests.tscn
 ```
 
-`tests/screenshots.tscn` renders preview images. It needs a display (or `xvfb-run`).
-
-## Ideas for later chapters
-
-Each chapter brings a new pursuer that hunts in a different way, reusing `stalker.gd`:
-
-- **The Pickle Works:** a foreman who hunts by sight with a lantern. Break line of sight behind vats.
-- **The Tide-Locked Chapel:** a choir that follows your wet footprints. Dry off or take the long way.
+`tests/screenshots.tscn` and `tests/pose_sheet.tscn` render preview images. They need a display (or `xvfb-run`).

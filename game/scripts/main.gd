@@ -1,37 +1,40 @@
-extends Node3D
-## Runs a chapter: spawns everyone, switches fixed cameras, handles
-## checkpoints, hints, interaction, the chase, getting caught and the ending.
+extends Node2D
+## Runs a chapter: the backdrop, follow camera, checkpoints, deaths,
+## the chase and the ending.
 
 const Chapter1 := preload("res://scripts/chapter1.gd")
 const PlayerScript := preload("res://scripts/player.gd")
-const StalkerScript := preload("res://scripts/stalker.gd")
+const BellhopScript := preload("res://scripts/bellhop.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const SfxScript := preload("res://scripts/sfx.gd")
-const RadioScript := preload("res://scripts/radio.gd")
+const M := 64.0
+
+const SKY := """
+shader_type canvas_item;
+void fragment() {
+	float glow = 1.0 - smoothstep(0.0, 0.95, distance(UV * vec2(1.0, 1.4), vec2(0.5, 0.3)));
+	vec3 col = mix(vec3(0.2, 0.2, 0.19), vec3(0.86, 0.86, 0.82), glow);
+	COLOR = vec4(col, 1.0);
+}
+"""
 
 var chapter
 var player
-var stalker
+var bellhop
 var hud
 var sfx
-var radio
-var cams: Array[Camera3D] = []
-var active_zone := -1
-var checkpoint := Vector3.ZERO
+var cam: Camera2D
+var checkpoint_i := 0
 var chase_started := false
 var dying := false
 var finished := false
+var deaths := 0
 
-var _cp_i := 0
-var _hint_done: Dictionary = {}
-var _radio_i := 0
-var _look := Vector3.ZERO
-var _elapsed := 0.0
+var _lead := 0.0
 
 
 func _ready() -> void:
-	Game.reset()
-	_make_environment()
+	_make_sky()
 	chapter = Chapter1.new()
 	chapter.name = "Chapter1"
 	add_child(chapter)
@@ -39,166 +42,152 @@ func _ready() -> void:
 
 	player = PlayerScript.new()
 	player.name = "Player"
-	add_child(player)
+	player.z_index = 2
+	chapter.lane.add_child(player)
 	player.global_position = chapter.player_spawn
-	player.water_zones = chapter.water_zones
-	player.hide_zones = chapter.hide_zones
-	checkpoint = chapter.player_spawn
 
-	stalker = StalkerScript.new()
-	stalker.name = "Bellhop"
-	stalker.patrol_points = chapter.patrol
-	stalker.target_player = player
-	add_child(stalker)
-	stalker.reset_to(chapter.stalker_spawn)
+	bellhop = BellhopScript.new()
+	bellhop.name = "Bellhop"
+	bellhop.z_index = 1
+	bellhop.target_player = player
+	chapter.lane.add_child(bellhop)
+	bellhop.hide_at(chapter.bellhop_door)
 
-	for z in chapter.camera_zones:
-		var c := Camera3D.new()
-		c.fov = 50.0
-		add_child(c)
-		c.global_position = z["pos"]
-		c.look_at(z["look"])
-		cams.append(c)
+	cam = Camera2D.new()
+	add_child(cam)
+	cam.make_current()
+	_make_dust()
 
 	hud = HudScript.new()
 	add_child(hud)
 	sfx = SfxScript.new()
 	add_child(sfx)
-	radio = RadioScript.new()
-	add_child(radio)
-	radio.global_position = chapter.radio_points[0]
-	sfx.attach_hum(radio)
-	stalker.set_tinkle(sfx.tinkle_wav)
+	bellhop.set_tinkle(sfx.tinkle_wav)
 
-	Game.player_caught.connect(_on_caught)
-	Game.item_collected.connect(func(label: String) -> void: hud.notify("Picked up: " + label))
-	Game.message.connect(func(text: String) -> void: hud.notify(text))
+	chapter.searchlight.player = player
+	chapter.searchlight.ground_y = 0.0
+	chapter.searchlight.spotted.connect(_on_spotted)
+	Game.player_died.connect(_on_died)
 
-	chapter.bake_navigation()
-	_update_camera(0.0)
-	hud.intro("BELOW THE WATERLINE", "Chapter 1  -  The Grand Marlowe Hotel")
+	_update_camera(0.0, true)
+	hud.intro("BELOW THE WATERLINE", "chapter one")
 
 
-func _make_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.01, 0.015, 0.02)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.3, 0.38, 0.42)
-	env.ambient_light_energy = 0.55
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.07, 0.11, 0.12)
-	env.fog_density = 0.02
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
+func _make_sky() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -100
+	add_child(layer)
+	var rect := ColorRect.new()
+	var sh := Shader.new()
+	sh.code = SKY
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	rect.material = m
+	layer.add_child(rect)
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+## Dust and ash drifting slowly through the air, in front of and behind Pell.
+func _make_dust() -> void:
+	for layer in [[-5, 0.55, 2.0, 60], [15, 0.9, 4.0, 18]]:
+		var d := CPUParticles2D.new()
+		d.z_index = layer[0]
+		d.amount = layer[3]
+		d.lifetime = 9.0
+		d.preprocess = 9.0
+		d.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		d.emission_rect_extents = Vector2(1100, 600)
+		d.direction = Vector2(1, 0.4)
+		d.spread = 40.0
+		d.gravity = Vector2(0, 4)
+		d.initial_velocity_min = 6.0
+		d.initial_velocity_max = 22.0
+		d.scale_amount_min = layer[2] * 0.5
+		d.scale_amount_max = layer[2]
+		d.color = Color(0.8, 0.8, 0.78, layer[1] * 0.5)
+		d.local_coords = false
+		cam.add_child(d)
+
+
+func _physics_process(_delta: float) -> void:
+	var p: Vector2 = player.global_position
+	while checkpoint_i + 1 < chapter.checkpoints.size() and p.x >= chapter.checkpoints[checkpoint_i + 1]["x"]:
+		checkpoint_i += 1
+	if not chase_started and not finished and p.x > chapter.chase_trigger_x:
+		chase_started = true
+		bellhop.emerge()
+	if not player.dead:
+		for z in chapter.death_zones:
+			if (z as Rect2).has_point(p):
+				player.die("drowned")
+		if p.y > 12.0 * M:
+			player.die("fell")
+	if not finished and p.x > chapter.end_x:
+		_finish()
+	sfx.chase = bellhop.is_chasing() and not finished and not player.dead
 
 
 func _process(delta: float) -> void:
-	_elapsed += delta
-	_update_camera(delta)
-	var p: Vector3 = player.global_position
-
-	while _cp_i + 1 < chapter.checkpoints.size() and p.x >= chapter.checkpoints[_cp_i + 1]["x"]:
-		_cp_i += 1
-		checkpoint = chapter.checkpoints[_cp_i]["pos"]
-
-	if _elapsed > 3.5:
-		for i in chapter.hints.size():
-			var h: Dictionary = chapter.hints[i]
-			if not _hint_done.has(i) and p.x > h["x"]:
-				_hint_done[i] = true
-				hud.show_hint(h["text"], h["dur"])
-
-	if _radio_i + 1 < chapter.radio_points.size():
-		var rp: Vector3 = chapter.radio_points[_radio_i]
-		if Vector2(rp.x - p.x, rp.z - p.z).length() < 3.0:
-			_radio_i += 1
-			radio.move_to(chapter.radio_points[_radio_i])
-
-	if not chase_started and not finished and p.x > chapter.chase_trigger_x:
-		start_chase()
-	if not finished and p.x > chapter.end_x:
-		finish()
-	if p.y < -12.0 and not dying:
-		_on_caught()
-
-	sfx.chase = stalker.is_chasing() and not finished
-	var it = nearest_interactable()
-	hud.set_prompt("" if it == null or player.frozen else "[E]  " + it.get_prompt())
-	if it != null and not player.frozen and Input.is_action_just_pressed("interact"):
-		it.interact(player)
+	_update_camera(delta, false)
 
 
-func nearest_interactable():
-	var p: Vector3 = player.global_position
-	var best = null
-	var best_d := INF
-	for n in get_tree().get_nodes_in_group("interactable"):
-		if not n.enabled:
-			continue
-		var np: Vector3 = n.global_position
-		var d := Vector2(np.x - p.x, np.z - p.z).length()
-		if d < n.radius and absf(np.y - p.y) < n.reach_y and d < best_d:
-			best = n
-			best_d = d
-	return best
+func _zone() -> Dictionary:
+	var x: float = player.global_position.x / M
+	for z in chapter.camera_zones:
+		if x >= z["x0"] and x < z["x1"]:
+			return z
+	return chapter.camera_zones[0]
 
 
-func _update_camera(delta: float) -> void:
-	var p: Vector3 = player.global_position
-	var zi := maxi(active_zone, 0)
-	for i in chapter.camera_zones.size():
-		var z: Dictionary = chapter.camera_zones[i]
-		if p.x >= z["x0"] and p.x < z["x1"]:
-			zi = i
-			break
-	var zone: Dictionary = chapter.camera_zones[zi]
-	# Fixed position; the view leans a little toward the player.
-	var target: Vector3 = (zone["look"] as Vector3).lerp(p + Vector3(0, 0.8, 0), 0.3)
-	if zi != active_zone:
-		active_zone = zi
-		cams[zi].make_current()
-		_look = target
-	else:
-		_look = _look.lerp(target, 1.0 - exp(-4.0 * delta))
-	cams[zi].look_at(_look)
+func _update_camera(delta: float, snap: bool) -> void:
+	var z := _zone()
+	var p: Vector2 = player.global_position
+	var lead_target: float = player.facing * float(z["lead"]) * M
+	var target := p + Vector2(_lead, -float(z["lift"]) * M)
+	var zoom := Vector2.ONE * float(z["zoom"])
+	if snap:
+		_lead = lead_target
+		cam.position = p + Vector2(_lead, -float(z["lift"]) * M)
+		cam.zoom = zoom
+		return
+	_lead = lerpf(_lead, lead_target, 1.0 - exp(-1.5 * delta))
+	cam.position = cam.position.lerp(target, 1.0 - exp(-5.0 * delta))
+	cam.zoom = cam.zoom.lerp(zoom, 1.0 - exp(-1.5 * delta))
 
 
-func start_chase() -> void:
-	chase_started = true
-	stalker.global_position = chapter.chase_spawn
-	stalker.start_chase()
-	Game.sound.emit("slam", player.global_position)
-	hud.show_hint("The door bangs behind you. Bells, coming fast. RUN!", 3.5)
-
-
-func finish() -> void:
-	finished = true
+func _on_spotted() -> void:
 	player.frozen = true
-	stalker.active = false
-	hud.set_prompt("")
-	hud.outro("End of Chapter 1", "The radio hums somewhere below the waterline...\nThanks for playing this prototype.")
+	await get_tree().create_timer(0.5).timeout
+	player.die("spotted")
 
 
-func _on_caught() -> void:
+func _on_died(cause: String) -> void:
 	if dying or finished:
 		return
 	dying = true
-	player.frozen = true
-	stalker.active = false
-	Game.sound.emit("caught", player.global_position)
-	await hud.fade(1.0, 0.6)
+	deaths += 1
+	Game.sound.emit(cause, player.global_position)
+	await get_tree().create_timer(1.1).timeout
+	await hud.fade(1.0, 0.4)
 	respawn()
-	await get_tree().create_timer(0.4).timeout
-	await hud.fade(0.0, 0.8)
+	await get_tree().create_timer(0.3).timeout
+	await hud.fade(0.0, 0.5)
 	dying = false
 
 
 func respawn() -> void:
-	player.respawn(checkpoint)
-	stalker.reset_to(chapter.stalker_spawn)
-	chase_started = false
-	_update_camera(0.0)
+	player.respawn(chapter.checkpoints[checkpoint_i]["pos"])
+	chapter.searchlight.reset()
+	if checkpoint_i >= chapter.after_pit_checkpoint:
+		bellhop.wait_at(chapter.pit_edge)
+		chase_started = true
+	else:
+		bellhop.hide_at(chapter.bellhop_door)
+		chase_started = false
+	_update_camera(0.0, true)
+
+
+func _finish() -> void:
+	finished = true
+	player.frozen = true
+	hud.outro("BELOW THE WATERLINE", "to be continued")
