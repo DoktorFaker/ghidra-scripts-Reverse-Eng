@@ -92,7 +92,9 @@ var _rng := RandomNumberGenerator.new()
 
 func build() -> void:
 	_rng.seed = 1931
+	_ridge(0.1, -36, 3.0, Color(0.62, 0.62, 0.6), 4.0, 11.0, 0.05)
 	_parallax_far()
+	_ridge(0.3, -22, 2.0, Color(0.42, 0.42, 0.41), 1.5, 5.0, 0.11)
 	_parallax_mid()
 	_parallax_near()
 	lane = Node2D.new()
@@ -132,6 +134,22 @@ func _fog_band(parent: Node, x0: float, x1: float, y0: float, y1: float, alpha: 
 	parent.add_child(pg)
 
 
+## A long mountain ridge: two ranges sliding at different speeds are what
+## sell the depth (far = palest and haziest).
+func _ridge(scroll: float, z: int, blur: float, color: Color, lo: float, hi: float, freq: float) -> void:
+	var p := _layer(scroll, z, blur)
+	var pts: Array = [Vector2(-60, -8)]
+	var x := -60.0
+	var ph := _rng.randf() * 20.0
+	while x < 160.0:
+		var n := 0.5 + 0.5 * sin(x * freq + ph) * cos(x * freq * 0.37 + ph * 0.5)
+		var crag := 0.25 * absf(sin(x * freq * 4.1 + ph))
+		pts.append(Vector2(x, lerpf(lo, hi, n) + crag))
+		x += 0.8
+	pts.append(Vector2(160, -8))
+	LB.polygon(p, pts, color)
+
+
 func _parallax_far() -> void:
 	var p := _layer(0.2, -30, 2.6)
 	# Distant rooftops, towers and chimneys of the old town.
@@ -143,36 +161,39 @@ func _parallax_far() -> void:
 		if _rng.randf() < 0.4:
 			LB.rect(p, x + w * 0.7, h, x + w * 0.7 + 0.6, h + 2.5, FAR, false)
 		x += w + _rng.randf_range(-1.0, 1.5)
+	for sx: float in [-8.0, 14.0, 37.0, 61.0]:
+		LB.sprite(p, "far_church" if int(sx) % 2 == 0 else "far_mill", sx, -4.0, _rng.randf_range(14.0, 19.0), FAR)
 	_fog_band(p, -40, 90, -6, 7, 0.55)
 
 
 func _parallax_mid() -> void:
 	var p := _layer(0.45, -20, 1.6)
-	# The hotel: one long, uneven building with towers, gables and chimneys.
+	# The hotel: wings modelled in Blender, side by side, never the same twice in a row.
 	var x := -30.0
+	var last := -1
 	while x < 150.0:
-		var w := _rng.randf_range(4.0, 8.0)
-		var h := _rng.randf_range(2.5, 5.5)
-		var roof := _rng.randi() % 3
-		var shape: Array = [Vector2(x - 0.2, -6), Vector2(x + w + 0.2, -6), Vector2(x + w + 0.2, h)]
-		if roof == 0:
-			shape.append(Vector2(x + w * 0.5, h + w * 0.45))  # Gable.
-		elif roof == 1:
-			shape.append_array([Vector2(x + w * 0.65, h), Vector2(x + w * 0.62, h + 3.5), Vector2(x + w * 0.5, h + 5.0), Vector2(x + w * 0.38, h + 3.5), Vector2(x + w * 0.35, h)])  # Spire.
-		shape.append(Vector2(x - 0.2, h))
-		LB.polygon(p, shape, MID)
-		if _rng.randf() < 0.5:
-			LB.rect(p, x + w * 0.2, h, x + w * 0.2 + 0.5, h + 1.6, MID, false)  # Chimney.
-		for wy: float in [0.6, 2.8]:
-			if wy < h - 1.2:
-				var wx := x + 0.8
-				while wx < x + w - 1.2:
-					if _rng.randf() < 0.6:
-						var lit := _rng.randf() < 0.08
-						var arch: Array = [Vector2(wx, wy), Vector2(wx + 0.7, wy), Vector2(wx + 0.7, wy + 1.3), Vector2(wx + 0.35, wy + 1.6), Vector2(wx, wy + 1.3)]
-						LB.polygon(p, arch, Color(0.58, 0.58, 0.55) if lit else Color(0.3, 0.3, 0.29))
-					wx += 1.5
-		x += w
+		var pick := _rng.randi() % 5
+		if pick == last:
+			pick = (pick + 1) % 5
+		last = pick
+		var name := "hotel_%d" % (pick + 1)
+		var info: Dictionary = LB.ART.SPRITES[name]
+		var s := 0.5
+		var flip := _rng.randf() < 0.5
+		var wing := LB.sprite(p, name, x + info["ox"] * s, -1.0, 0.0, MID, flip)
+		wing.scale *= s
+		var left: float = x + info["ox"] * s if not flip else x + (info["w"] - info["ox"]) * s
+		wing.position = LB.px((x + info["w"] * s) if flip else x, -1.0 + (info["h"] - info["oy"]) * s)
+		# A few windows still lit.
+		for win in info["windows"]:
+			if _rng.randf() < 0.1:
+				var wx: float = win[0] * s
+				if flip:
+					wx = -(win[0] + win[2]) * s
+				var cx := left + wx
+				LB.rect(p, cx + 0.04, -1.0 + win[1] * s + 0.04, cx + win[2] * s - 0.04, -1.0 + (win[1] + win[3]) * s - 0.04,
+					Color(0.6, 0.6, 0.57), false)
+		x += info["w"] * s - 0.3
 	# Light falling through the fog in shafts.
 	for sx: float in [8.0, 31.0, 58.0, 84.0]:
 		var shaft := LB.polygon(p, [Vector2(sx, 18), Vector2(sx + 3.0, 18), Vector2(sx + 9.0, -2), Vector2(sx + 4.5, -2)], Color(1, 1, 0.95, 0.07))
@@ -191,8 +212,7 @@ func _parallax_near() -> void:
 		elif roll < 0.7:
 			_fence(p, x, _rng.randf_range(4.0, 8.0))
 		else:
-			LB.rect(p, x, -4, x + 0.15, 4.2, NEAR, false)
-			LB.rect(p, x - 0.35, 4.2, x + 0.5, 4.5, NEAR, false)
+			LB.sprite(p, "lamp_post", x, -0.2, 0.0, NEAR)
 		x += _rng.randf_range(5.0, 10.0)
 	var mound: Array = [Vector2(-30, -6)]
 	var mx := -30.0
@@ -207,34 +227,17 @@ func _parallax_near() -> void:
 	_fog_band(p, -30, 240, -6, 2.5, 0.35)
 
 
+## A gnarled dead tree (one of the Blender-modelled ones), swaying gently.
 func _tree(parent: Node, x: float, height: float, color: Color) -> void:
-	LB.polygon(parent, [Vector2(x - 0.35, -4), Vector2(x + 0.35, -4), Vector2(x + 0.12, height), Vector2(x - 0.1, height)], color)
-	for i in 7:
-		var y := height * _rng.randf_range(0.35, 1.0)
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var length := _rng.randf_range(1.2, 3.2)
-		var angle := _rng.randf_range(0.3, 1.0)
-		var line := Line2D.new()
-		var a := LB.px(x, y)
-		var b := a + Vector2(side * cos(angle), -sin(angle)) * length * M
-		var c := b + Vector2(side * 0.5, -0.4).normalized() * length * 0.4 * M
-		line.points = PackedVector2Array([a, b, c])
-		line.width = 7.0
-		var curve := Curve.new()
-		curve.add_point(Vector2(0, 1))
-		curve.add_point(Vector2(1, 0.15))
-		line.width_curve = curve
-		line.default_color = color
-		parent.add_child(line)
+	LB.sprite(parent, "tree_%d" % (_rng.randi() % 4 + 1), x, -0.2, height, color, _rng.randf() < 0.5, true)
 
 
+## Wrought-iron railings (a Blender-modelled section, repeated).
 func _fence(parent: Node, x: float, length: float) -> void:
-	LB.rect(parent, x, 1.6, x + length, 1.7, NEAR, false)
-	LB.rect(parent, x, 0.5, x + length, 0.58, NEAR, false)
 	var fx := x
-	while fx <= x + length:
-		LB.polygon(parent, [Vector2(fx - 0.04, -1), Vector2(fx + 0.04, -1), Vector2(fx + 0.04, 1.9), Vector2(fx, 2.05), Vector2(fx - 0.04, 1.9)], NEAR)
-		fx += 0.35
+	while fx < x + length:
+		LB.sprite(parent, "fence", fx + 3.0, -0.1, 2.1, NEAR)
+		fx += 5.9
 
 
 func _foreground() -> void:
@@ -451,8 +454,7 @@ func _hedge_garden() -> void:
 		hx += w + _rng.randf_range(0.6, 2.0)
 	var basin := LB.polygon(lane, [Vector2(176.0, 0.0), Vector2(181.0, 0.0), Vector2(180.6, 0.7), Vector2(176.4, 0.7)], Color(0.06, 0.06, 0.06))
 	basin.z_index = -1
-	var statue := LB.polygon(lane, [Vector2(178.2, 0.7), Vector2(178.8, 0.7), Vector2(178.75, 2.2), Vector2(179.1, 2.6),
-		Vector2(178.9, 2.9), Vector2(178.5, 3.05), Vector2(178.1, 2.9), Vector2(178.25, 2.2)], Color(0.06, 0.06, 0.06))
+	var statue := LB.sprite(lane, "statue", 178.5, 0.55, 3.0, Color(0.06, 0.06, 0.06))
 	statue.z_index = -1
 	for bx: float in [159.5, 167.0, 175.0, 184.0, 191.0]:
 		_bush(bx)
@@ -487,17 +489,7 @@ func _bush(x: float) -> void:
 	var bush := Node2D.new()
 	bush.z_index = 3
 	lane.add_child(bush)
-	for i in 9:
-		var bx := x + _rng.randf_range(-0.75, 0.75)
-		var by := _rng.randf_range(0.35, 0.95)
-		var blob := Polygon2D.new()
-		blob.polygon = LB.ellipse(LB.px(bx, by), _rng.randf_range(0.35, 0.55) * M, _rng.randf_range(0.3, 0.45) * M, 14)
-		blob.color = LB.BLACK
-		bush.add_child(blob)
-	for i in 16:
-		var lx := x + _rng.randf_range(-0.9, 0.9)
-		var ly := _rng.randf_range(0.8, 1.35)
-		LB.blade(bush, [Vector2(lx - 0.05, ly - 0.3), Vector2(lx + 0.05, ly - 0.3), Vector2(lx + _rng.randf_range(-0.2, 0.2), ly + 0.12)])
+	LB.sprite(bush, "bush_%d" % (_rng.randi() % 3 + 1), x, -0.05, 1.5, LB.BLACK, _rng.randf() < 0.5, true)
 	hide_zones.append(Rect2(LB.px(x - 0.85, 1.4), Vector2(1.7, 1.4) * M))
 
 
@@ -623,21 +615,11 @@ func _crow(x: float, y: float) -> void:
 
 
 func _bench(x: float) -> void:
-	var b := Node2D.new()
-	b.z_index = -1
-	lane.add_child(b)
-	LB.rect(b, x - 0.8, 0.42, x + 0.8, 0.5, Color(0.06, 0.06, 0.06), false)
-	LB.rect(b, x - 0.8, 0.6, x + 0.8, 0.95, Color(0.06, 0.06, 0.06), false)
-	for lx: float in [x - 0.7, x + 0.62]:
-		LB.rect(b, lx, 0.0, lx + 0.08, 0.95, Color(0.06, 0.06, 0.06), false)
+	LB.sprite(lane, "bench", x, 0.0, 0.0, Color(0.06, 0.06, 0.06)).z_index = -1
 
 
 func _urn(x: float) -> void:
-	var u := LB.polygon(lane, [Vector2(x - 0.3, 0.0), Vector2(x + 0.3, 0.0), Vector2(x + 0.22, 0.6), Vector2(x + 0.4, 1.1),
-		Vector2(x + 0.3, 1.5), Vector2(x - 0.3, 1.5), Vector2(x - 0.4, 1.1), Vector2(x - 0.22, 0.6)], Color(0.07, 0.07, 0.07))
-	u.z_index = -1
-	for i in 5:
-		LB.blade(u, [Vector2(x - 0.2 + i * 0.1, 1.5), Vector2(x - 0.15 + i * 0.1, 1.5), Vector2(x - 0.3 + i * 0.15, 2.1)], Color(0.07, 0.07, 0.07))
+	LB.sprite(lane, "urn", x, 0.0, 2.2, Color(0.07, 0.07, 0.07)).z_index = -1
 
 
 func _barrel(x: float) -> void:

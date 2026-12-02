@@ -8,6 +8,47 @@ extends RefCounted
 
 const M := 64.0
 const BLACK := Color(0.02, 0.02, 0.02)
+## Sizes of the silhouette sprites rendered in Blender (art/blender/silhouettes.py).
+const ART := preload("res://art/sprites/manifest.gd")
+
+const SPRITE_SWAY_SHADER := """
+shader_type canvas_item;
+// Sprites bend in the wind from the top; the bottom (UV.y = 1) stays rooted.
+uniform float amount = 5.0;
+void vertex() {
+	float phase = MODEL_MATRIX[3].x * 0.013;
+	float w = sin(TIME * 1.2 + phase) + 0.45 * sin(TIME * 2.7 + phase * 1.7);
+	VERTEX.x += w * amount * (1.0 - UV.y);
+}
+"""
+
+static var _sprite_sway: ShaderMaterial
+
+
+## Places a Blender-rendered silhouette standing on (x, ground) in metres.
+## `height` = visible height above the ground in metres (0 = natural size).
+## The sprite is white, so `color` sets its grey; window panes come out darker.
+static func sprite(parent: Node, name: String, x: float, ground: float, height: float = 0.0,
+		color: Color = BLACK, flip: bool = false, sway: bool = false) -> Sprite2D:
+	var info: Dictionary = ART.SPRITES[name]
+	var above: float = info["h"] - info["oy"]
+	var s: float = 1.0 if height <= 0.0 else height / above
+	var sp := Sprite2D.new()
+	sp.texture = load("res://art/sprites/%s.png" % name)
+	sp.centered = false
+	sp.scale = Vector2(-s if flip else s, s)
+	var left: float = x + info["ox"] * s if flip else x - info["ox"] * s
+	sp.position = px(left, ground + above * s)
+	sp.modulate = color
+	if sway:
+		if _sprite_sway == null:
+			var sh := Shader.new()
+			sh.code = SPRITE_SWAY_SHADER
+			_sprite_sway = ShaderMaterial.new()
+			_sprite_sway.shader = sh
+		sp.material = _sprite_sway
+	parent.add_child(sp)
+	return sp
 
 
 static func px(x: float, y: float) -> Vector2:
@@ -115,7 +156,10 @@ void fragment() {
 	for (int x = -taps; x <= taps; x++) {
 		for (int y = -taps; y <= taps; y++) {
 			float w = exp(-float(x * x + y * y) / (0.7 * float(taps * taps) + 0.3));
-			sum += textureLod(screen_tex, SCREEN_UV + vec2(float(x), float(y)) * SCREEN_PIXEL_SIZE * radius, 0.0) * w;
+			// Weight each sample's colour by its own alpha, so soft (anti-aliased)
+			// edges blur cleanly instead of glowing.
+			vec4 t = textureLod(screen_tex, SCREEN_UV + vec2(float(x), float(y)) * SCREEN_PIXEL_SIZE * radius, 0.0);
+			sum += vec4(t.rgb * t.a, t.a) * w;
 			wsum += w;
 		}
 	}

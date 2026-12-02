@@ -107,7 +107,7 @@ var _moon: Node2D
 func _make_moon() -> void:
 	_moon = Node2D.new()
 	_moon.z_as_relative = false
-	_moon.z_index = -25
+	_moon.z_index = -26
 	cam.add_child(_moon)
 	LB.halo(_moon, Vector2.ZERO, 9.0 * M, Color(1.0, 1.0, 0.96, 0.75))
 	LB.halo(_moon, Vector2.ZERO, 3.2 * M, Color(1.0, 1.0, 0.97, 1.0))

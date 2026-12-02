@@ -61,7 +61,7 @@ to any static host. The engine file is shipped gzipped because Cloudflare Pages 
 
 ## The look
 
-- **Depth:** grey parallax layers (the town, the hotel, the garden) scroll at different speeds and are drawn out of focus. Black shapes in the foreground pass in front, blurred.
+- **Depth:** two hazy mountain ridges, the distant town, the hotel and the garden scroll at different speeds and are drawn out of focus; the farther, the paler. Black shapes in the foreground pass in front, blurred.
 - **Light:** a hazy moon sits low behind the hotel. A screen-space volumetric pass gathers its light through the fog, so roofs, trees and figures cut long shafts of shadow. Hanging lamps sway, flicker and throw soft cones. The Gardener's lantern and the courtyard searchlight light the ground.
 - **Rim light:** characters and solid edges catch the light from above, so silhouettes read as rounded shapes, not cut-out cardboard.
 - **Life:** grass and laundry sway in the wind, water ripples, crows flap off as you approach, and dust drifts through the air.
@@ -76,7 +76,18 @@ Footsteps are real recordings and change with the surface (grass, gravel, stone,
 
 ## How it is built
 
-All art is generated in code. Recorded sounds live in `sounds/`.
+Characters, lights and effects are made in code. The scenery (gnarled trees, the gothic hotel wings, the
+distant church and mill, wrought-iron fences, lamp posts, the statue, urns, bench and hiding bushes) is modelled
+in **Blender** by `art/blender/silhouettes.py`, which uses the modelling library from
+[blender-object-bundle](https://github.com/DoktorFaker/blender-object-bundle-fir-games-graphics-) (MIT, in
+`art/blender/lib/`). It renders each piece as a white silhouette sprite into `art/sprites/`, plus a manifest of sizes
+and window positions; the game tints each sprite to its layer's grey. To rebuild the art (Blender 4.2+):
+
+```bash
+blender -b --factory-startup -P game/art/blender/silhouettes.py
+```
+
+Recorded sounds live in `sounds/`.
 
 | File | Purpose |
 |---|---|

@@ -305,6 +305,7 @@ func _landing() -> void:
 	var on_floor := is_on_floor()
 	if on_floor and not _was_on_floor and _fall_speed > 2.0 * M:
 		_rig.on_land(_fall_speed / M)
+		_dust(clampf(_fall_speed / (8.0 * M), 0.3, 1.0))
 		if _fall_speed > 3.0 * M:
 			Game.sound.emit("land:" + surface(), global_position)
 	if on_floor:
@@ -329,6 +330,38 @@ func _animate(delta: float) -> void:
 		"vx": velocity.x, "vy": velocity.y, "on_floor": is_on_floor(), "mode": mode_name,
 		"climb_t": clampf(_climb_t / CLIMB_TIME, 0.0, 1.0), "grab": grabbed != null,
 	})
+
+
+## A small puff of dust kicked up where Pell lands; it fans upward and fades.
+func _dust(strength: float) -> void:
+	if surface() == "water":
+		return
+	var d := CPUParticles2D.new()
+	d.one_shot = true
+	d.emitting = true
+	d.explosiveness = 0.95
+	d.amount = int(10 + 14 * strength)
+	d.lifetime = 0.55
+	d.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	d.emission_rect_extents = Vector2(10, 2)
+	d.direction = Vector2(0, -1)
+	d.spread = 75.0
+	d.initial_velocity_min = 25.0 * strength
+	d.initial_velocity_max = 95.0 * strength
+	d.gravity = Vector2(0, 110)
+	d.damping_min = 40.0
+	d.damping_max = 80.0
+	d.scale_amount_min = 1.5
+	d.scale_amount_max = 4.0
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.55, 0.55, 0.53, 0.55))
+	fade.set_color(1, Color(0.55, 0.55, 0.53, 0.0))
+	d.color_ramp = fade
+	d.local_coords = false
+	d.position = Vector2(0, 2)
+	d.z_index = 3
+	add_child(d)
+	get_tree().create_timer(1.0).timeout.connect(d.queue_free)
 
 
 # --- Surfaces, hiding --------------------------------------------------------------

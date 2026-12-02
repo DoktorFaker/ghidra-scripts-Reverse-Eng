@@ -42,6 +42,10 @@ void fragment() {
 	}
 	c /= wsum;
 	c += vec3(rays) * ray_strength;
+	// Light grade: a soft wash spreading from the light, which ties every layer
+	// into one lit scene.
+	vec2 la = (uv - light_uv) * vec2(1.78, 1.0);
+	c += vec3(0.07) * exp(-dot(la, la) * 2.2);
 	// Monochrome with a gentle S-curve.
 	float g = dot(c, vec3(0.299, 0.587, 0.114));
 	g = smoothstep(0.0, 1.0, g * 0.95 + 0.02);
