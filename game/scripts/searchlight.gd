@@ -10,7 +10,7 @@ signal spotted
 var x_min := 63.5 * M
 var x_max := 89.5 * M
 var ground_y := 0.0
-var period := 8.0
+var period := 11.0
 var half_angle_deg := 10.0
 var player = null
 var paused := false

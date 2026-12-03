@@ -1,8 +1,9 @@
 extends Node2D
-## The Gardener: a stooped old figure with a lantern and shears who walks the
-## hedge garden. He hunts by sight. If his lantern light falls on Pell while
-## Pell isn't hidden, he roars and runs at Pell. Loud noises bring him over to
-## look. Hiding in a bush is the only way to shake him off.
+## The Liquidator: a figure in a hooded protective suit and gas mask who walks
+## the park with a torch. He hunts by sight. If his torch beam falls on Pell
+## while Pell isn't hidden, he shouts and runs at Pell. Loud noises bring him
+## over to look. Hiding in a bush is the only way to shake him off.
+## (The file keeps its old name; it began life as the hotel's gardener.)
 
 const LB := preload("res://scripts/level_builder.gd")
 const M := 64.0
@@ -11,9 +12,9 @@ enum State { PATROL, WAIT, INVESTIGATE, LOOK, ALERT, CHASE }
 
 const WALK := 1.25 * M
 const HURRY := 2.2 * M
-const RUN := 4.6 * M
+const RUN := 4.1 * M
 const CATCH := 0.75 * M
-const SIGHT := 7.0 * M
+const SIGHT := 6.0 * M
 const FOV_DEG := 30.0
 const STEP_UP := 1.0 * M
 const DROP_MAX := 1.2 * M
@@ -234,9 +235,9 @@ func _build() -> void:
 	_rig = Node2D.new()
 	group.add_child(_rig)
 	_arm_back = LB.limb(_rig, Vector2(-2, -1.62 * M), 0.42 * M, 0.38 * M, 0.09 * M)
-	# Shears in the back hand.
-	var shears := LB.polygon((_arm_back[1] as Node2D), [Vector2(-0.02, -0.36), Vector2(0.02, -0.36), Vector2(0.05, -0.95), Vector2(-0.01, -0.95)])
-	shears.rotation = -0.2
+	# A dosimeter in the other hand: a box with a probe on a cable.
+	LB.polygon((_arm_back[1] as Node2D), [Vector2(-0.09, -0.36), Vector2(0.09, -0.36), Vector2(0.09, -0.52), Vector2(-0.09, -0.52)])
+	LB.polygon((_arm_back[1] as Node2D), [Vector2(0.08, -0.4), Vector2(0.11, -0.4), Vector2(0.2, -0.68), Vector2(0.17, -0.68)])
 	_leg_back = LB.limb(_rig, Vector2(-2, -0.95 * M), 0.5 * M, 0.47 * M, 0.11 * M)
 	# Long patched coat over a hunched back.
 	LB.polygon(_rig, [Vector2(0.12, 1.72), Vector2(0.22, 1.55), Vector2(0.24, 1.2), Vector2(0.3, 0.62),
@@ -248,9 +249,18 @@ func _build() -> void:
 	skull.polygon = LB.ellipse(Vector2(0.04 * M, -0.08 * M), 0.15 * M, 0.17 * M)
 	skull.color = LB.BLACK
 	_head.add_child(skull)
-	LB.polygon(_head, [Vector2(-0.38, 0.1), Vector2(0.44, 0.12), Vector2(0.4, 0.17), Vector2(0.18, 0.2),
-		Vector2(0.12, 0.42), Vector2(-0.08, 0.44), Vector2(-0.14, 0.2), Vector2(-0.36, 0.15)])  # Wide-brimmed hat.
-	LB.polygon(_head, [Vector2(0.16, -0.05), Vector2(0.24, -0.15), Vector2(0.12, -0.2)])  # Beard tuft.
+	# Suit hood pulled tight, and a gas mask: round goggle, hose and filter canister.
+	LB.polygon(_head, [Vector2(-0.2, -0.12), Vector2(-0.22, 0.12), Vector2(-0.05, 0.26), Vector2(0.14, 0.22),
+		Vector2(0.2, 0.06), Vector2(0.16, -0.18)])
+	var goggle := Polygon2D.new()
+	goggle.polygon = LB.ellipse(Vector2(0.15 * M, -0.03 * M), 0.055 * M, 0.06 * M)
+	goggle.color = Color(0.35, 0.35, 0.34)
+	_head.add_child(goggle)
+	LB.polygon(_head, [Vector2(0.12, -0.12), Vector2(0.24, -0.16), Vector2(0.27, -0.3), Vector2(0.15, -0.3)])
+	var canister := Polygon2D.new()
+	canister.polygon = LB.ellipse(Vector2(0.22 * M, 0.32 * M), 0.08 * M, 0.1 * M)
+	canister.color = LB.BLACK
+	_head.add_child(canister)
 	_leg_front = LB.limb(_rig, Vector2(2, -0.95 * M), 0.5 * M, 0.47 * M, 0.11 * M)
 	_arm_lamp = LB.limb(_rig, Vector2(6, -1.62 * M), 0.42 * M, 0.38 * M, 0.09 * M)
 	for leg in [_leg_back, _leg_front]:
@@ -258,9 +268,9 @@ func _build() -> void:
 	_lantern = Node2D.new()
 	_lantern.position = Vector2(0, 0.42 * M)
 	(_arm_lamp[1] as Node2D).add_child(_lantern)
-	LB.polygon(_lantern, [Vector2(-0.01, 0.0), Vector2(0.01, 0.0), Vector2(0.01, -0.06), Vector2(-0.01, -0.06)])
-	LB.polygon(_lantern, [Vector2(-0.08, -0.06), Vector2(0.08, -0.06), Vector2(0.1, -0.26), Vector2(-0.1, -0.26)], Color(0.85, 0.82, 0.7))
-	LB.polygon(_lantern, [Vector2(-0.1, -0.05), Vector2(0.1, -0.05), Vector2(0.06, -0.1), Vector2(-0.06, -0.1)])
+	# A heavy torch held out in front.
+	LB.polygon(_lantern, [Vector2(-0.05, -0.06), Vector2(0.18, -0.06), Vector2(0.18, -0.16), Vector2(-0.05, -0.16)])
+	LB.polygon(_lantern, [Vector2(0.18, -0.03), Vector2(0.26, -0.01), Vector2(0.26, -0.21), Vector2(0.18, -0.19)], Color(0.9, 0.9, 0.85))
 	# Light from the lantern sits outside the rim group so it isn't darkened.
 	var light := Node2D.new()
 	add_child(light)

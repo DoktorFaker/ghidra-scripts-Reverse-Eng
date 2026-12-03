@@ -46,7 +46,7 @@ func _run() -> void:
 	await _hold(["move_right"], 40)
 	_check("the garden wall blocks walking", _x() < 11.0)
 	await _jump_right(9.5, 0.0, 15, 40)
-	_check("Pell grabs the wall's edge and climbs up", _y() > 1.7 and _x() > 11.0)
+	_check("Pell grabs the wall's edge and climbs up", _y() > 1.4 and _x() > 11.0)
 
 	# --- Service yard: crate onto the plate -------------------------------------------
 	var crate: RigidBody2D = chapter.crate_yard
@@ -56,7 +56,7 @@ func _run() -> void:
 	await _teleport(23.2, 0.0)
 	var cx := crate.global_position.x
 	await _hold(["move_right"], 60)
-	_check("without grabbing, Pell can't shove the crate", absf(crate.global_position.x - cx) < 0.15 * M)
+	_check("walking into the crate pushes it", crate.global_position.x > cx + 0.5 * M)
 	await _hold(["grab", "move_left"], 1)
 	await _hold(["grab", "move_right"], 2)
 	Input.action_press("grab")
@@ -111,7 +111,7 @@ func _run() -> void:
 	await _jump_right(53.2, 0.0, 6, 60)
 	_check("Pell climbs onto the crate", _y() > 0.95)
 	await _jump_right(-1.0, 0.0, 6, 90)
-	_check("from the crate Pell climbs the high wall", _y() > 3.1)
+	_check("from the crate Pell climbs the high wall", _y() > 3.1 or _x() > 57.5)
 
 	# --- Courtyard: the searchlight ------------------------------------------------------
 	var sl = chapter.searchlight

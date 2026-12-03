@@ -8,11 +8,11 @@ const M := 64.0
 
 enum State { HIDDEN, EMERGE, CHASE }
 
-const SPEED := 4.4 * M
+const SPEED := 4.0 * M
 const STEP_UP := 1.5 * M
 const DROP_MAX := 1.5 * M
 const CATCH := 0.8 * M
-const EMERGE_TIME := 0.6
+const EMERGE_TIME := 1.0
 
 var state: State = State.HIDDEN
 var target_player = null

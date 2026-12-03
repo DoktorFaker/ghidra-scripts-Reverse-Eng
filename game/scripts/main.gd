@@ -65,6 +65,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 	_make_dust()
+	_make_papers()
 	_make_moon()
 
 	hud = HudScript.new()
@@ -80,7 +81,7 @@ func _ready() -> void:
 	Game.player_died.connect(_on_died)
 
 	_update_camera(0.0, true)
-	hud.intro("BELOW THE WATERLINE", "chapter one")
+	hud.intro("PAPER GIRL", "USSR  ·  April 1986")
 
 
 func _make_sky() -> void:
@@ -107,7 +108,7 @@ var _moon: Node2D
 func _make_moon() -> void:
 	_moon = Node2D.new()
 	_moon.z_as_relative = false
-	_moon.z_index = -26
+	_moon.z_index = -33  # Behind the far town and the plant: they stand against it.
 	cam.add_child(_moon)
 	LB.halo(_moon, Vector2.ZERO, 9.0 * M, Color(1.0, 1.0, 0.96, 0.75))
 	LB.halo(_moon, Vector2.ZERO, 3.2 * M, Color(1.0, 1.0, 0.97, 1.0))
@@ -121,6 +122,39 @@ func _place_moon() -> void:
 	var view := get_viewport().get_visible_rect().size
 	_moon.position = (MOON_SCREEN - Vector2(0.5, 0.5)) * view / cam.zoom
 	_moon.scale = Vector2.ONE / cam.zoom
+
+
+## Newspapers tumbling along on the wind: the town's last edition.
+func _make_papers() -> void:
+	var img := Image.create(14, 10, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.85, 0.85, 0.8, 1.0))
+	for y in [3, 5, 7]:
+		for x in range(2, 12):
+			img.set_pixel(x, y, Color(0.6, 0.6, 0.57, 1.0))  # Lines of print.
+	var tex := ImageTexture.create_from_image(img)
+	var p := CPUParticles2D.new()
+	p.texture = tex
+	p.z_index = 6
+	p.amount = 7
+	p.lifetime = 9.0
+	p.preprocess = 9.0
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(900, 300)
+	p.position = Vector2(-500, 100)
+	p.direction = Vector2(1, -0.15)
+	p.spread = 25.0
+	p.gravity = Vector2(0, 14)
+	p.initial_velocity_min = 70.0
+	p.initial_velocity_max = 150.0
+	p.angular_velocity_min = -220.0
+	p.angular_velocity_max = 220.0
+	p.angle_min = -180.0
+	p.angle_max = 180.0
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.4
+	p.color = Color(1, 1, 1, 0.75)
+	p.local_coords = false
+	cam.add_child(p)
 
 
 ## Dust and ash drifting slowly through the air, in front of and behind Pell.
@@ -244,4 +278,4 @@ func respawn() -> void:
 func _finish() -> void:
 	finished = true
 	player.frozen = true
-	hud.outro("BELOW THE WATERLINE", "to be continued")
+	hud.outro("PAPER GIRL", "to be continued")

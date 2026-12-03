@@ -334,6 +334,26 @@ func _build() -> void:
 	_coat = Polygon2D.new()
 	_coat.color = INK
 	_torso.add_child(_coat)
+	# The paper round: a shoulder bag stuffed with newspapers, the folded papers
+	# catching the light above its flap.
+	var bag := Node2D.new()
+	bag.position = Vector2(-0.14 * M, -0.05 * M)
+	_torso.add_child(bag)
+	for i in 4:
+		var paper := Polygon2D.new()
+		var px0 := -0.12 + i * 0.05
+		paper.polygon = _smooth_m([Vector2(px0, 0.08), Vector2(px0 + 0.05, 0.09), Vector2(px0 + 0.06, 0.2 + 0.02 * (i % 2)),
+			Vector2(px0 + 0.01, 0.21 + 0.02 * (i % 2))], 2)
+		paper.color = Color(0.82, 0.82, 0.78)
+		bag.add_child(paper)
+	var sack := Polygon2D.new()
+	sack.polygon = _smooth_m([Vector2(-0.16, 0.1), Vector2(0.1, 0.1), Vector2(0.12, -0.1), Vector2(0.02, -0.16), Vector2(-0.15, -0.12)], 3)
+	sack.color = INK
+	bag.add_child(sack)
+	var strap := Polygon2D.new()
+	strap.polygon = _smooth_m([Vector2(0.02, 0.1), Vector2(0.06, 0.1), Vector2(0.26, 0.5), Vector2(0.21, 0.52)], 2)
+	strap.color = INK
+	bag.add_child(strap)
 	_head = Node2D.new()
 	_head.position = Vector2(0.025 * M, -0.6 * M)
 	_torso.add_child(_head)

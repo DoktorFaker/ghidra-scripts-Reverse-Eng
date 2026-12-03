@@ -1,19 +1,19 @@
 extends Node2D
-## Chapter 1: the grounds of the sinking Grand Marlowe Hotel, at night.
+## Chapter 1: a Soviet town beside the power plant, April 1986, the night everyone left.
 ## Layout is in metres, y up, ground top at 0. The play layer is black;
 ## parallax layers behind are greys that fade into the fog; black shapes
 ## in front scroll past faster than the play layer.
 ##
-##    0-22   Garden path    jump a step, grab and climb a wall
-##   22-40   Service yard   push a crate onto the plate to lift the shutter
+##    0-22   Kurchatov St   kiosk, bus stop; jump a step, climb a low wall
+##   22-40   Grocery yard   push a crate onto the plate to lift the shutter
 ##   40-60   Loading dock   push a crate off the dock, use it to climb a high wall
-##   60-92   Courtyard      a searchlight sweeps; hide behind the carts
-##   92-126  Kitchen yard   the Bellhop bursts out; run, and jump the flooded gap
-##  126-154  Basement       wade through the flooded cellar and climb out
-##  154-201  Hedge garden   the Gardener walks with his lantern; hide in the bushes,
+##   60-92   Checkpoint     a searchlight sweeps from the watchtower; hide behind cover
+##   92-126  Hotel yard     the hotel porter bursts out; run, and jump the flooded gap
+##  126-154  Cellar         wade through the flooded cellar and climb out
+##  154-201  Park           a liquidator with a torch patrols; hide in the bushes,
 ##                          pull the lever (he hears it) and slip through the gate
-##  201-250  Orchard road   take the bike, outrun the Bellhop, jump the ravine
-##  250-262  Boathouse      the jetty, and the end of the chapter
+##  201-250  Road to plant  take the bike, outrun the porter, jump the canal
+##  250-262  River jetty    the end of the chapter
 
 const LB := preload("res://scripts/level_builder.gd")
 const PlateScript := preload("res://scripts/plate.gd")
@@ -23,11 +23,12 @@ const GardenerScript := preload("res://scripts/gardener.gd")
 const LeverScript := preload("res://scripts/lever.gd")
 const BikeScript := preload("res://scripts/bike.gd")
 const CrowScript := preload("res://scripts/crow.gd")
+const NpcScript := preload("res://scripts/npc.gd")
 const M := 64.0
 
-const FAR := Color(0.5, 0.5, 0.48)
-const MID := Color(0.36, 0.36, 0.35)
-const NEAR := Color(0.2, 0.2, 0.2)
+const FAR := Color(0.4, 0.4, 0.39)
+const MID := Color(0.29, 0.29, 0.285)
+const NEAR := Color(0.17, 0.17, 0.17)
 
 var player_spawn := LB.px(1.0, 0.05)
 var bellhop_door := LB.px(95.0, 0.0)
@@ -85,6 +86,12 @@ var gate
 var bike
 var crows: Array = []
 var lamps: Array = []
+var helicopter: Node2D
+var ferris: Node2D
+var _rotor: Line2D
+var _cabins: Array = []
+var _heli_t := 0.0
+var _hint_glows: Array = []
 
 var lane: Node2D
 var _rng := RandomNumberGenerator.new()
@@ -151,49 +158,79 @@ func _ridge(scroll: float, z: int, blur: float, color: Color, lo: float, hi: flo
 
 
 func _parallax_far() -> void:
-	var p := _layer(0.2, -30, 2.6)
-	# Distant rooftops, towers and chimneys of the old town.
+	var p := _layer(0.2, -30, 2.0)
+	# The far side of town, small on the horizon, and later the power plant.
+	# (Far layers aren't scaled down, so distance has to be drawn small.)
 	var x := -40.0
 	while x < 80.0:
-		var w := _rng.randf_range(4.0, 9.0)
-		var h := _rng.randf_range(9.0, 19.0)
-		LB.polygon(p, [Vector2(x, -6), Vector2(x + w, -6), Vector2(x + w, h), Vector2(x + w * 0.5, h + _rng.randf_range(0.5, 3.0)), Vector2(x, h)], FAR)
-		if _rng.randf() < 0.4:
-			LB.rect(p, x + w * 0.7, h, x + w * 0.7 + 0.6, h + 2.5, FAR, false)
-		x += w + _rng.randf_range(-1.0, 1.5)
-	for sx: float in [-8.0, 14.0, 37.0, 61.0]:
-		LB.sprite(p, "far_church" if int(sx) % 2 == 0 else "far_mill", sx, -4.0, _rng.randf_range(14.0, 19.0), FAR)
-	_fog_band(p, -40, 90, -6, 7, 0.55)
+		var w := _rng.randf_range(2.0, 4.5)
+		var h := _rng.randf_range(2.5, 5.5)
+		LB.polygon(p, [Vector2(x, -6), Vector2(x + w, -6), Vector2(x + w, h), Vector2(x, h)], FAR)
+		var lx := x + _rng.randf_range(0.3, w - 0.7)
+		LB.rect(p, lx, h, lx + 0.5, h + 0.35, FAR, false)            # Lift house.
+		x += w + _rng.randf_range(0.2, 1.5)
+	LB.sprite(p, "cooling_tower", 37.0, 0.5, 6.0, FAR)
+	LB.sprite(p, "reactor", 45.5, 0.5, 9.0, FAR)
+	LB.sprite(p, "cooling_tower", 55.0, 0.5, 5.0, FAR)
+	LB.sprite(p, "far_mill", 22.0, 0.5, 5.0, FAR)
+	# Power lines marching toward the plant.
+	var tops: Array = []
+	var px_ := 8.0
+	while px_ < 80.0:
+		LB.sprite(p, "pylon", px_, 0.5, 4.5, FAR)
+		tops.append(Vector2(px_, 4.4))
+		px_ += 6.0
+	for i in tops.size() - 1:
+		for dy: float in [0.0, 0.55]:
+			var wire := Line2D.new()
+			var a: Vector2 = tops[i] - Vector2(0, dy)
+			var b: Vector2 = tops[i + 1] - Vector2(0, dy)
+			for k in 13:
+				var t := k / 12.0
+				wire.add_point(LB.px(lerpf(a.x, b.x, t), lerpf(a.y, b.y, t) - sin(t * PI) * 0.45))
+			wire.width = 1.0
+			wire.default_color = FAR
+			p.add_child(wire)
+	helicopter = Node2D.new()
+	p.add_child(helicopter)
+	LB.sprite(helicopter, "helicopter", 0.0, 0.0, 0.8, FAR)
+	_rotor = Line2D.new()
+	_rotor.width = 1.0
+	_rotor.default_color = FAR
+	_rotor.points = PackedVector2Array([LB.px(-1.6, 0.98), LB.px(1.6, 0.98)])
+	helicopter.add_child(_rotor)
+	_fog_band(p, -40, 90, -6, 4, 0.4)
 
 
 func _parallax_mid() -> void:
 	var p := _layer(0.45, -20, 1.6)
-	# The hotel: wings modelled in Blender, side by side, never the same twice in a row.
+	# The town: prefabricated blocks of flats, the hotel, and the park's big wheel.
 	var x := -30.0
-	var last := -1
+	var last := ""
+	var names := ["block_9a", "block_9b", "block_5", "block_16"]
+	var heights := {"block_9a": 6.5, "block_9b": 7.0, "block_5": 4.5, "block_16": 9.5}
 	while x < 150.0:
-		var pick := _rng.randi() % 5
-		if pick == last:
-			pick = (pick + 1) % 5
-		last = pick
-		var name := "hotel_%d" % (pick + 1)
+		var name: String = names[_rng.randi() % names.size()]
+		if name == last:
+			name = names[(names.find(name) + 1) % names.size()]
+		last = name
+		if x > 44.0 and x < 52.0:
+			name = "hotel_soviet"
+		var hgt: float = heights.get(name, 7.5)
 		var info: Dictionary = LB.ART.SPRITES[name]
-		var s := 0.5
-		var flip := _rng.randf() < 0.5
-		var wing := LB.sprite(p, name, x + info["ox"] * s, -1.0, 0.0, MID, flip)
-		wing.scale *= s
-		var left: float = x + info["ox"] * s if not flip else x + (info["w"] - info["ox"]) * s
-		wing.position = LB.px((x + info["w"] * s) if flip else x, -1.0 + (info["h"] - info["oy"]) * s)
-		# A few windows still lit.
+		var sc: float = hgt / (info["h"] - info["oy"])
+		var left: float = x
+		LB.sprite(p, name, left + info["ox"] * sc, -1.0, hgt, MID)
 		for win in info["windows"]:
-			if _rng.randf() < 0.1:
-				var wx: float = win[0] * s
-				if flip:
-					wx = -(win[0] + win[2]) * s
-				var cx := left + wx
-				LB.rect(p, cx + 0.04, -1.0 + win[1] * s + 0.04, cx + win[2] * s - 0.04, -1.0 + (win[1] + win[3]) * s - 0.04,
-					Color(0.6, 0.6, 0.57), false)
-		x += info["w"] * s - 0.3
+			if _rng.randf() < 0.05:
+				var cx: float = left + (info["ox"] + win[0]) * sc
+				LB.rect(p, cx, -1.0 + win[1] * sc, cx + win[2] * sc, -1.0 + (win[1] + win[3]) * sc, Color(0.6, 0.6, 0.57), false)
+		x += info["w"] * sc + _rng.randf_range(0.5, 3.0)
+		if x > 86.0:
+			x += _rng.randf_range(10.0, 18.0)  # Toward the plant the town thins out to fields.
+		if x > 72.0 and x < 82.0 and ferris == null:
+			_ferris(p, x + 7.0)
+			x += 16.0
 	# Light falling through the fog in shafts.
 	for sx: float in [8.0, 31.0, 58.0, 84.0]:
 		var shaft := LB.polygon(p, [Vector2(sx, 18), Vector2(sx + 3.0, 18), Vector2(sx + 9.0, -2), Vector2(sx + 4.5, -2)], Color(1, 1, 0.95, 0.07))
@@ -201,29 +238,70 @@ func _parallax_mid() -> void:
 	_fog_band(p, -30, 160, -6, 5, 0.5)
 
 
+## The amusement park's Ferris wheel: it turns slowly in the wind.
+func _ferris(p: Node, x: float) -> void:
+	var sc := 0.55
+	LB.sprite(p, "ferris_frame", x, -1.0, 15.9 * sc, MID)
+	ferris = Node2D.new()
+	ferris.position = LB.px(x, -1.0 + 15.5 * sc)
+	p.add_child(ferris)
+	var wheel := LB.sprite(ferris, "ferris_wheel", 0.0, 0.0, 0.0, MID)
+	var info: Dictionary = LB.ART.SPRITES["ferris_wheel"]
+	wheel.scale *= sc
+	wheel.position = -Vector2(info["w"], info["h"]) * 0.5 * M * sc  # Centre the wheel on its hub.
+	wheel.name = "Wheel"
+	for i in 16:
+		var cab := LB.sprite(p, "ferris_cabin", 0.0, 0.0, 0.0, MID)
+		cab.scale *= sc
+		_cabins.append(cab)
+
+
 func _parallax_near() -> void:
 	var p := _layer(0.75, -10, 0.8)
-	# Dead garden trees, iron fences and lamp posts between the lane and the hotel.
+	# The street: trees gone wild, concrete fences, lamps, kiosks, shops,
+	# a bus stop, a parked Lada; barbed wire round the checkpoint.
 	var x := -20.0
 	while x < 235.0:
+		var lane_x := x / 0.75
 		var roll := _rng.randf()
-		if roll < 0.45:
+		if lane_x > 62.0 and lane_x < 95.0 and roll < 0.5:
+			LB.sprite(p, "barbed_fence", x + 4.5, -0.1, 2.7, NEAR)
+			x += 9.0
+			continue
+		if roll < 0.36:
 			_tree(p, x, _rng.randf_range(5.0, 8.5), NEAR)
-		elif roll < 0.7:
+		elif roll < 0.43:
 			_fence(p, x, _rng.randf_range(4.0, 8.0))
+		elif roll < 0.58:
+			LB.sprite(p, "street_lamp", x, -0.2, 7.0, NEAR, _rng.randf() < 0.5)
+		elif roll < 0.68:
+			var shop: String = ["shop_gastronom", "shop_produkty", "shop_apteka", "shop_kino"][_rng.randi() % 4]
+			LB.sprite(p, shop, x + 4.0, -0.2, 6.0, NEAR)
+			x += 6.0
+		elif roll < 0.76:
+			LB.sprite(p, "kiosk", x, -0.2, 3.2, NEAR)
+		elif roll < 0.83:
+			LB.sprite(p, "lada", x, -0.2, 1.6, NEAR, _rng.randf() < 0.5)
+		elif roll < 0.9:
+			LB.sprite(p, "bus_stop", x, -0.2, 2.9, NEAR)
 		else:
-			LB.sprite(p, "lamp_post", x, -0.2, 0.0, NEAR)
-		x += _rng.randf_range(5.0, 10.0)
+			LB.sprite(p, "phone_box", x, -0.2, 2.5, NEAR)
+		x += _rng.randf_range(4.0, 8.0)
 	var mound: Array = [Vector2(-30, -6)]
 	var mx := -30.0
 	var phase := _rng.randf() * 10.0
 	while mx < 240.0:
 		# Smooth rolling bushes: a few layered waves plus a little noise.
-		var y := 0.35 + 0.45 * sin(mx * 0.35 + phase) + 0.25 * sin(mx * 0.9 + phase * 2.0) + _rng.randf_range(-0.05, 0.05)
+		var y := 0.2 + 0.35 * sin(mx * 0.35 + phase) + 0.2 * sin(mx * 0.9 + phase * 2.0) + _rng.randf_range(-0.05, 0.05)
 		mound.append(Vector2(mx, y))
 		mx += 0.4
 	mound.append(Vector2(240, -6))
 	LB.polygon(p, mound, NEAR)
+	# People in the middle distance.
+	for spec in [["babushka", 4.0, 14.0], ["dog", 10.0, 22.0], ["liquidator", 47.0, 56.0], ["soldier", 50.0, 62.0],
+			["liquidator", 58.0, 66.0], ["dog", 80.0, 95.0], ["liquidator", 118.0, 128.0], ["soldier", 150.0, 160.0],
+			["liquidator", 165.0, 178.0], ["dog", 185.0, 200.0]]:
+		_npc(p, spec[0], spec[1], spec[2], Color(0.15, 0.15, 0.15))
 	_fog_band(p, -30, 240, -6, 2.5, 0.35)
 
 
@@ -232,12 +310,37 @@ func _tree(parent: Node, x: float, height: float, color: Color) -> void:
 	LB.sprite(parent, "tree_%d" % (_rng.randi() % 4 + 1), x, -0.2, height, color, _rng.randf() < 0.5, true)
 
 
-## Wrought-iron railings (a Blender-modelled section, repeated).
+## A run of concrete fence panels.
 func _fence(parent: Node, x: float, length: float) -> void:
 	var fx := x
 	while fx < x + length:
-		LB.sprite(parent, "fence", fx + 3.0, -0.1, 2.1, NEAR)
-		fx += 5.9
+		LB.sprite(parent, "concrete_fence", fx + 2.0, -0.1, 2.6, NEAR)
+		fx += 4.2
+
+
+## A background character walking between x0 and x1 (metres) in `parent`.
+func _npc(parent: Node, kind: String, x0: float, x1: float, color: Color, ground: float = -0.15) -> Node2D:
+	var n = NpcScript.new()
+	n.kind = kind
+	n.x_a = x0 * M
+	n.x_b = x1 * M
+	n.tint = color
+	n.position = LB.px(_rng.randf_range(x0, x1), ground)
+	parent.add_child(n)
+	return n
+
+
+## Things left behind: computers, televisions, telephones, gas masks, a doll.
+## Drawn a shade lighter than the play layer so they never look like obstacles.
+func _clutter(x0: float, x1: float, count: int, ground: float = 0.0) -> void:
+	var items := ["crt_computer", "crt_tv", "typewriter", "rotary_phone", "radio", "gas_mask", "doll", "barrel", "fridge"]
+	var heights := {"crt_computer": 0.62, "crt_tv": 1.05, "typewriter": 0.35, "rotary_phone": 0.2, "radio": 0.45,
+		"gas_mask": 0.2, "doll": 0.38, "barrel": 0.9, "fridge": 1.5}
+	for i in count:
+		var name: String = items[_rng.randi() % items.size()]
+		var x := _rng.randf_range(x0, x1)
+		var sp := LB.sprite(lane, name, x, ground, heights[name], Color(0.11, 0.11, 0.11), _rng.randf() < 0.5)
+		sp.z_index = -1
 
 
 func _foreground() -> void:
@@ -346,18 +449,37 @@ func _water(x0: float, x1: float, top: float, bottom: float) -> void:
 	shine.z_index = 4
 
 
+## Something standing just behind the play layer, a shade lighter than it.
+func _backdrop(name: String, x: float, height: float = 0.0, flip: bool = false, ground: float = 0.0) -> Sprite2D:
+	var sp := LB.sprite(lane, name, x, ground, height, Color(0.12, 0.12, 0.12), flip)
+	sp.z_index = -2
+	return sp
+
+
 func _garden_path() -> void:
+	# Kurchatov Street: a newspaper kiosk, the bus stop, a phone box, a parked Lada.
+	_backdrop("kiosk", 3.5, 3.0)
+	_backdrop("street_lamp", 9.0, 7.5)
+	_backdrop("bus_stop", 17.0, 2.7)
+	_backdrop("phone_box", 20.5, 2.4)
+	_backdrop("lada", 26.5, 1.5, true)
+	_npc(lane, "babushka", 15.0, 19.0, Color(0.12, 0.12, 0.12), 0.0).z_index = -1
+	_npc(lane, "dog", 1.0, 9.0, Color(0.1, 0.1, 0.1), 0.0).z_index = -1
+	_clutter(0.5, 20.0, 4)
 	_crow(9.5, 0.0)
 	_crow(10.3, 0.0)
 	_bench(17.5)
 	LB.rect(lane, 6.0, 0.0, 8.0, 0.9).set_meta("surface", "stone")       # Low step: jump.
 	_dress(6.0, 8.0, 0.9, 1)
-	LB.rect(lane, 11.0, 0.0, 14.0, 1.7)     # Garden wall: grab and climb.
-	LB.rect(lane, 10.9, 1.62, 14.1, 1.78).set_meta("surface", "stone")   # Coping stone.
-	_dress(10.9, 14.1, 1.78, 3)
+	LB.rect(lane, 11.0, 0.0, 14.0, 1.45).set_meta("surface", "stone")    # Low wall: jump at it to climb.
+	_dress(11.0, 14.0, 1.45, 3)
 
 
 func _service_yard() -> void:
+	# The back yard of the grocery.
+	_backdrop("shop_gastronom", 30.0, 6.5)
+	_backdrop("kvass_tank", 37.5, 1.5)
+	_clutter(23.0, 38.0, 4)
 	_laundry(24.0, 29.5, 3.2)
 	_lamp(33.0, 6.5, 2.2)
 	crate_yard = _crate(24.5, 0.5)
@@ -369,6 +491,9 @@ func _service_yard() -> void:
 	lane.add_child(shutter)
 	LB.rect(lane, 34.8, 3.2, 35.6, 12.0)    # Wall above the shutter.
 	plate.changed.connect(shutter.set_open)
+	# A faint pulse marks the things to use, until the shutter is open.
+	_hint_glows.append(LB.halo(plate, Vector2(0, -6), 1.4 * M, Color(1, 1, 0.95, 0.3)))
+	_hint_glows.append(LB.halo(crate_yard, Vector2.ZERO, 1.1 * M, Color(1, 1, 0.95, 0.3)))
 	# A cable runs from the plate, over a pulley, to the shutter.
 	LB.rect(lane, 31.78, 0.0, 31.84, 3.5, LB.BLACK, false)
 	LB.rect(lane, 31.8, 3.47, 34.8, 3.53, LB.BLACK, false)
@@ -379,6 +504,10 @@ func _service_yard() -> void:
 
 
 func _loading_dock() -> void:
+	_backdrop("bus", 51.0, 3.0, true)
+	_backdrop("street_lamp", 58.5, 7.5, true)
+	_npc(lane, "liquidator", 48.0, 53.0, Color(0.12, 0.12, 0.12), 0.0).z_index = -1
+	_clutter(41.0, 54.0, 4)
 	_lamp(50.5, 6.5, 2.0)
 	_crow(48.5, 0.0)
 	LB.rect(lane, 41.0, 0.0, 47.0, 1.6).set_meta("surface", "wood")     # Dock: climb it.
@@ -390,9 +519,17 @@ func _loading_dock() -> void:
 
 
 func _courtyard() -> void:
+	# A checkpoint: barbed wire, a watchtower under the searchlight, warning signs.
 	_crow(61.5, 0.0)
-	_urn(73.0)
-	_urn(79.0)
+	_backdrop("watchtower", 76.0, 5.0)
+	for bx: float in [62.0, 71.0, 80.0, 89.0]:
+		_backdrop("barbed_fence", bx + 4.5, 2.6)
+	for sx: float in [67.0, 84.5]:
+		_backdrop("rad_sign", sx, 2.0)
+	_backdrop("lada", 73.5, 1.5)
+	_npc(lane, "soldier", 64.0, 69.0, Color(0.12, 0.12, 0.12), 0.0).z_index = -1
+	_npc(lane, "soldier", 83.0, 89.0, Color(0.12, 0.12, 0.12), 0.0).z_index = -1
+	_clutter(62.0, 90.0, 6)
 	searchlight = SearchlightScript.new()
 	searchlight.position = LB.px(76.0, 5.3)
 	lane.add_child(searchlight)
@@ -410,6 +547,9 @@ func _courtyard() -> void:
 
 
 func _kitchen_yard() -> void:
+	_backdrop("fridge", 98.5, 1.5)
+	_backdrop("phone_box", 104.0, 2.4)
+	_clutter(96.0, 114.0, 5)
 	_lamp(103.0, 6.8, 2.4)
 	for bx: float in [112.0, 112.9]:
 		_barrel(bx)
@@ -429,6 +569,8 @@ func _kitchen_yard() -> void:
 
 
 func _basement() -> void:
+	# The cellar of the computing centre: machines dumped down here.
+	_clutter(131.0, 149.0, 8, -1.2)
 	var wall := LB.rect(lane, 128.0, -1.2, 150.0, 7.0, Color(0.1, 0.1, 0.1), false)
 	wall.z_index = -3
 	var arch := LB.polygon(lane, [Vector2(140, -1.2), Vector2(142.4, -1.2), Vector2(142.4, 1.0), Vector2(141.2, 1.7), Vector2(140, 1.0)], LB.BLACK)
@@ -454,8 +596,11 @@ func _hedge_garden() -> void:
 		hx += w + _rng.randf_range(0.6, 2.0)
 	var basin := LB.polygon(lane, [Vector2(176.0, 0.0), Vector2(181.0, 0.0), Vector2(180.6, 0.7), Vector2(176.4, 0.7)], Color(0.06, 0.06, 0.06))
 	basin.z_index = -1
-	var statue := LB.sprite(lane, "statue", 178.5, 0.55, 3.0, Color(0.06, 0.06, 0.06))
+	var statue := LB.sprite(lane, "monument", 178.5, 0.55, 3.6, Color(0.06, 0.06, 0.06))
 	statue.z_index = -1
+	_backdrop("kiosk", 163.0, 3.0)
+	_backdrop("street_lamp", 171.5, 7.0, true)
+	_clutter(156.0, 197.0, 6)
 	for bx: float in [159.5, 167.0, 175.0, 184.0, 191.0]:
 		_bush(bx)
 	_lamp(170.0, 6.0, 1.8)
@@ -496,6 +641,15 @@ func _bush(x: float) -> void:
 # --- Orchard road: the bike ------------------------------------------------------------
 
 func _orchard_road() -> void:
+	# The road toward the plant: a wrecked Lada, warning signs, gas masks in the grass.
+	_backdrop("lada", 209.5, 1.5)
+	_backdrop("rad_sign", 218.0, 2.1)
+	_backdrop("rad_sign", 242.0, 2.1)
+	_backdrop("pylon", 244.0, 13.0)
+	_npc(lane, "liquidator", 238.0, 245.0, Color(0.12, 0.12, 0.12), 0.0).z_index = -1
+	_npc(lane, "dog", 203.0, 212.0, Color(0.1, 0.1, 0.1), 0.0).z_index = -1
+	_clutter(202.0, 225.0, 5)
+	_clutter(237.0, 250.0, 3)
 	_crow(205.0, 0.0)
 	_crow(205.6, 0.0)
 	# The boathouse door the Bellhop comes through.
@@ -618,7 +772,7 @@ func _bench(x: float) -> void:
 	LB.sprite(lane, "bench", x, 0.0, 0.0, Color(0.06, 0.06, 0.06)).z_index = -1
 
 
-func _urn(x: float) -> void:
+func _urn(x: float) -> void:  # Unused since the town moved to 1986.
 	LB.sprite(lane, "urn", x, 0.0, 2.2, Color(0.07, 0.07, 0.07)).z_index = -1
 
 
@@ -628,6 +782,29 @@ func _barrel(x: float) -> void:
 
 
 func _process(delta: float) -> void:
+	for g in _hint_glows:
+		(g as Node2D).modulate.a = 0.0 if shutter.is_open() else 0.18 + 0.14 * sin(_heli_t * 3.0)
+	# The helicopter crosses the sky over the plant, again and again.
+	_heli_t += delta
+	if helicopter != null:
+		var u := fmod(_heli_t / 70.0, 1.0)
+		helicopter.position = LB.px(lerpf(18.0, 72.0, u), 9.0 + sin(_heli_t * 0.4) * 0.3)
+		var blade := absf(cos(_heli_t * 31.0))
+		_rotor.points = PackedVector2Array([LB.px(-1.6 * blade, 0.98), LB.px(1.6 * blade, 0.98)])
+	# The big wheel creaks round; its cabins hang straight down.
+	if ferris != null:
+		var wheel := ferris.get_node("Wheel") as Node2D
+		var ang := _heli_t * 0.035
+		ferris.rotation = ang
+		var r := 13.0 * 0.55 * M
+		for i in _cabins.size():
+			var a := ang + TAU * i / _cabins.size()
+			var cab: Node2D = _cabins[i]
+			var info: Dictionary = LB.ART.SPRITES["ferris_cabin"]
+			# The cabin's hanging point (its model's origin) sits on the rim.
+			cab.position = ferris.position + Vector2(cos(a), sin(a)) * r \
+				- Vector2(info["ox"], info["h"] - info["oy"]) * M * 0.55
+		wheel.visible = true
 	for l in lamps:
 		l["phase"] += delta
 		var ph: float = l["phase"]

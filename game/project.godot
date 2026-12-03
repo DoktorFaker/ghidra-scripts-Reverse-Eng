@@ -5,8 +5,8 @@ config_version=5
 
 [application]
 
-config/name="Below the Waterline"
-config/description="An original monochrome 2D puzzle-platformer prototype."
+config/name="Paper Girl"
+config/description="A paper girl in a Soviet town, 1986. A monochrome 2D puzzle-platformer."
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 

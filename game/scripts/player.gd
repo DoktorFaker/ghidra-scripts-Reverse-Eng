@@ -39,6 +39,7 @@ var water_zones: Array[Rect2] = []
 var surface_regions: Array = []
 
 var _grab_offset := 0.0
+var _auto_grab := false  # Walking into a crate pushes it without holding grab.
 var _intended_vx := 0.0
 var _jump_buffer := 0.0
 var _coyote := 0.0
@@ -189,7 +190,9 @@ func respawn(pos: Vector2) -> void:
 # --- Ledges ----------------------------------------------------------------------
 
 func _try_ledge(input: float) -> void:
-	if input * facing < 0.3 or velocity.y < -3.5 * M or frozen:
+	# Forgiving: any jump at a wall grabs its edge if it's in reach, unless
+	# the player is steering away from it.
+	if input * facing < -0.3 or velocity.y < -4.5 * M or frozen:
 		return
 	var p := global_position
 	var hit := _ray(p + Vector2(0, -0.75 * M), p + Vector2(facing * 0.55 * M, -0.75 * M))
@@ -247,10 +250,26 @@ func _ray(a: Vector2, b: Vector2) -> Dictionary:
 
 func _update_grab() -> void:
 	var want := Input.is_action_pressed("grab") and not frozen
+	var input := 0.0 if frozen else Input.get_axis("move_left", "move_right")
 	if grabbed != null:
-		if not want or not is_on_floor() or not is_instance_valid(grabbed) or grabbed.linear_velocity.y > 1.5 * M:
+		if _auto_grab and want:
+			_auto_grab = false  # Now held for real: pulling works too.
+		var keep := want or (_auto_grab and input * facing > 0.1)
+		if not keep or not is_on_floor() or not is_instance_valid(grabbed) or grabbed.linear_velocity.y > 1.5 * M:
 			_release()
 		return
+	# Walking into a crate starts pushing it.
+	if is_on_floor() and absf(input) > 0.1 and not want:
+		var p0 := global_position + Vector2(0, -0.5 * M)
+		var h := _ray(p0, p0 + Vector2(signf(input) * (RADIUS + 0.12 * M), 0))
+		if not h.is_empty() and h.collider is RigidBody2D and (h.collider as Node).is_in_group("crate"):
+			facing = signf(input)
+			grabbed = h.collider
+			_auto_grab = true
+			_grab_offset = grabbed.global_position.x - global_position.x
+			add_collision_exception_with(grabbed)
+			grabbed.add_collision_exception_with(self)
+			return
 	if want and is_on_floor() and Input.is_action_just_pressed("grab"):
 		for b in get_tree().get_nodes_in_group("bike"):
 			if b != bike and (b as Node2D).global_position.distance_to(global_position) < 0.9 * M:
@@ -287,6 +306,7 @@ func _release() -> void:
 		remove_collision_exception_with(grabbed)
 		grabbed.remove_collision_exception_with(self)
 	grabbed = null
+	_auto_grab = false
 
 
 # --- Sounds ------------------------------------------------------------------------

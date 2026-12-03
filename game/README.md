@@ -1,20 +1,20 @@
-# Below the Waterline
+# Paper Girl
 
 An original 2D puzzle-platformer in a monochrome silhouette style, built in Godot 4.6.
 Status: **playable prototype of Chapter 1**.
 
-A small hooded figure, Pell, crosses the grounds of the sinking Grand Marlowe Hotel at night.
-There are no words. You run, climb, push and hide, and if something catches you, you try again
-from a moment earlier.
+April 1986. A Soviet town beside the power plant, the night everyone left. Pell, the town's
+paper girl, still has a bag full of the last edition. There are no words. You run, climb, push,
+hide and ride, and if something catches you, you try again from a moment earlier.
 
-![Lamps in the service yard](docs/01_lamps.jpg)
-![Searchlight courtyard](docs/02_courtyard.jpg)
-![The hedge garden](docs/03_garden.jpg)
-![The orchard road](docs/04_bike.jpg)
+![Kurchatov Street](docs/01_lamps.jpg)
+![The checkpoint](docs/02_courtyard.jpg)
+![The park](docs/03_garden.jpg)
+![The road to the plant](docs/04_bike.jpg)
 
 ## Play it
 
-**In a browser:** https://below-the-waterline.pages.dev (works on phones too: hold the phone sideways and use the on-screen buttons)
+**In a browser:** https://paper-girl.pages.dev (works on phones too: hold the phone sideways and use the on-screen buttons)
 
 **In Godot:**
 
@@ -39,15 +39,21 @@ Jump at a wall while holding toward it to grab its edge and climb up.
 
 | Stretch | What happens |
 |---|---|
-| Garden path | Jump the step, grab the top of the garden wall and climb over. |
-| Service yard | A shutter blocks the way. Grab the crate and push it onto the pressure plate to lift it. |
+| Kurchatov Street | A newspaper kiosk, the bus stop, a phone box. Jump the step and the low wall. |
+| Grocery yard | A shutter blocks the way. Walk the glowing crate onto the glowing plate to lift it. |
 | Loading dock | The wall is too high. Push the crate off the dock, push it to the wall, climb it. |
-| Courtyard | A lamp on a pole sweeps the ground. Wait behind the laundry carts until the beam passes. |
-| Kitchen yard | The Bellhop bursts out of a door. Run, vault the bins, climb the coal bunker and jump the flooded gap. It can't follow across. |
-| Basement | Wade through the flooded cellar and climb out into the garden. |
-| Hedge garden | **The Gardener** walks the paths with his lantern and hunts by sight. Hold down inside a bush to hide while his light passes. Pull the lever to open the gate, but its screech brings him over to look. |
-| Orchard road | Take the bike. The Bellhop rises behind you. Hop the fallen branches, hit the ramp at speed and fly across the ravine, too wide to jump on foot. |
-| Boathouse | Out along the jetty, to the end of the chapter. |
+| Checkpoint | A searchlight sweeps from the watchtower. Wait behind cover until the beam passes. |
+| Hotel yard | **The porter** bursts out of the hotel door. Run, vault, climb and jump the flooded gap. It can't follow across. |
+| Cellar | Wade through the flooded cellar, past dumped computers, and climb out. |
+| Park | **The Liquidator** walks the park in a gas mask with a torch, under the turning Ferris wheel. Hold down inside a bush to hide while his beam passes. The lever opens the gate, but its screech brings him over. |
+| Road to the plant | Take the bike. The porter comes again. Hop the branches, hit the ramp at speed and fly across the canal, too wide to jump on foot. |
+| River jetty | The end of the chapter. |
+
+The town is full of life and leftovers: liquidators shovelling, soldiers at the wire, stray dogs, an old woman with
+her shopping bag, a helicopter circling the reactor, newspapers blowing down the street, and old computers,
+televisions, typewriters, telephones and gas masks lying where they were dropped. Shops (ГАСТРОНОМ, ПРОДУКТЫ,
+АПТЕКА, КИНО), a СОЮЗПЕЧАТЬ kiosk, a КВАС barrel, Ladas and a bus line the streets; blocks of flats, the hotel
+(ГОСТИНИЦА) and the cooling towers fill the horizon.
 
 ## Play in a browser / publish to the web
 
@@ -76,9 +82,9 @@ Footsteps are real recordings and change with the surface (grass, gravel, stone,
 
 ## How it is built
 
-Characters, lights and effects are made in code. The scenery (gnarled trees, the gothic hotel wings, the
-distant church and mill, wrought-iron fences, lamp posts, the statue, urns, bench and hiding bushes) is modelled
-in **Blender** by `art/blender/silhouettes.py`, which uses the modelling library from
+Characters, lights and effects are made in code. The scenery is modelled in **Blender**: the town, the power
+plant, shops, vehicles and clutter in `art/blender/soviet.py`, and trees, bushes and older props in
+`art/blender/silhouettes.py`, which uses the modelling library from
 [blender-object-bundle](https://github.com/DoktorFaker/blender-object-bundle-fir-games-graphics-) (MIT, in
 `art/blender/lib/`). It renders each piece as a white silhouette sprite into `art/sprites/`, plus a manifest of sizes
 and window positions; the game tints each sprite to its layer's grey. To rebuild the art (Blender 4.2+):
@@ -95,8 +101,9 @@ Recorded sounds live in `sounds/`.
 | `scripts/chapter1.gd` | Level layout, parallax layers, crates, plate, shutter, searchlight |
 | `scripts/player.gd` | Pell's movement: run, jump, ledge grab and climb, grabbing crates |
 | `scripts/pell_rig.gd` | Pell's body shapes and all of the animation |
-| `scripts/bellhop.gd` | The pursuer: emerges, chases, can't climb high or cross gaps |
-| `scripts/gardener.gd` | The lantern-carrying Gardener: patrols, hunts by sight, investigates noises |
+| `scripts/bellhop.gd` | The hotel porter: emerges, chases, can't climb high or cross gaps |
+| `scripts/gardener.gd` | The Liquidator with a torch: patrols, hunts by sight, investigates noises |
+| `scripts/npc.gd` | Background people and animals: liquidators, soldiers, dogs, an old woman |
 | `scripts/bike.gd` | The bicycle (wheels and pedals turn as Pell rides) |
 | `scripts/lever.gd`, `scripts/crow.gd` | The garden lever, and crows that fly off |
 | `scripts/searchlight.gd` | The sweeping lamp and its line-of-sight check |

@@ -33,10 +33,11 @@ static func sprite(parent: Node, name: String, x: float, ground: float, height: 
 	var info: Dictionary = ART.SPRITES[name]
 	var above: float = info["h"] - info["oy"]
 	var s: float = 1.0 if height <= 0.0 else height / above
+	var px_scale: float = s * M / float(info.get("ppm", 64))  # Texture pixels -> world pixels.
 	var sp := Sprite2D.new()
 	sp.texture = load("res://art/sprites/%s.png" % name)
 	sp.centered = false
-	sp.scale = Vector2(-s if flip else s, s)
+	sp.scale = Vector2(-px_scale if flip else px_scale, px_scale)
 	var left: float = x + info["ox"] * s if flip else x - info["ox"] * s
 	sp.position = px(left, ground + above * s)
 	sp.modulate = color

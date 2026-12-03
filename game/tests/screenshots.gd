@@ -34,6 +34,7 @@ func _ready() -> void:
 		main.chapter.searchlight.aim_x = 74.0 * M
 		main.checkpoint_i = 0
 		main.finished = false
+		main.hud.skip_intro()
 		main.bike_chase_started = true
 		main.player.respawn(Vector2(s[1] * M, -0.1 * M))
 		if s[0] == "08_bike":

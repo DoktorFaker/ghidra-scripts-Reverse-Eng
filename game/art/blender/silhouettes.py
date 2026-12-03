@@ -24,6 +24,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
+sys.path.insert(0, HERE)
 import architecture as A  # noqa: E402
 import plants as P  # noqa: E402
 import workshop as W  # noqa: E402
@@ -56,14 +57,38 @@ def setup_scene():
     o.rotation_euler = (math.radians(90), 0, 0)   # Looks along +Y: x right, z up.
 
 
-def render(name, obj, windows=()):
-    """Renders `obj` alone, front-on, and records its size and ground point."""
+def text(body, size, loc, mat="Pane", extrude=0.03):
+    """Lettering (Cyrillic works) standing upright and facing the camera, as a mesh."""
+    cu = bpy.data.curves.new("Text", "FONT")
+    cu.body = body
+    cu.size = size
+    cu.extrude = extrude
+    cu.align_x = "CENTER"
+    cu.align_y = "BOTTOM"
+    tmp = bpy.data.objects.new("TextCurve", cu)
+    bpy.context.scene.collection.objects.link(tmp)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+    bpy.data.objects.remove(tmp)
+    o = bpy.data.objects.new("Text_" + body, me)
+    bpy.context.scene.collection.objects.link(o)
+    o.rotation_euler = (math.radians(90), 0, 0)
+    o.location = loc
+    o.data.materials.append(W.material(mat, dict(MATS)[mat]))
+    return o
+
+
+def render(name, obj, windows=(), extra=(), ppm=PPM):
+    """Renders `obj` (plus any `extra` objects) alone, front-on, and records its size and ground point."""
     s = bpy.context.scene
+    show = [obj] + list(extra)
     for o in s.objects:
         if o.type == "MESH":
-            o.hide_render = o is not obj
-    xs = [(obj.matrix_world @ v.co).x for v in obj.data.vertices]
-    zs = [(obj.matrix_world @ v.co).z for v in obj.data.vertices]
+            o.hide_render = o not in show
+    xs, zs = [], []
+    for o in show:
+        xs += [(o.matrix_world @ v.co).x for v in o.data.vertices]
+        zs += [(o.matrix_world @ v.co).z for v in o.data.vertices]
     pad = 0.08
     x0, x1 = min(xs) - pad, max(xs) + pad
     z0, z1 = min(min(zs), 0.0) - pad, max(zs) + pad
@@ -72,13 +97,14 @@ def render(name, obj, windows=()):
     cam.location = ((x0 + x1) / 2, -200.0, (z0 + z1) / 2)
     cam.data.ortho_scale = max(w, h)
     cam.data.clip_end = 500.0
-    s.render.resolution_x = max(4, math.ceil(w * PPM))
-    s.render.resolution_y = max(4, math.ceil(h * PPM))
+    s.render.resolution_x = max(4, math.ceil(w * ppm))
+    s.render.resolution_y = max(4, math.ceil(h * ppm))
     s.render.resolution_percentage = 100
     s.render.filepath = os.path.join(OUT, name + ".png")
     bpy.ops.render.render(write_still=True)
     MANIFEST[name] = {
-        "w": round(s.render.resolution_x / PPM, 3), "h": round(s.render.resolution_y / PPM, 3),
+        "w": round(s.render.resolution_x / ppm, 3), "h": round(s.render.resolution_y / ppm, 3),
+        "ppm": ppm,                   # pixels per metre in this image
         "ox": round(-x0, 3),          # metres from the image's left edge to x = 0
         "oy": round(-z0, 3),          # metres from the image's bottom edge up to the ground (z = 0)
         "windows": [[round(a, 2) for a in win] for win in windows],
@@ -346,6 +372,8 @@ def write_manifest():
 def main():
     os.makedirs(OUT, exist_ok=True)
     setup_scene()
+    import soviet
+    soviet.build_all(sys.modules[__name__])
     for i, (h, lean, spread) in enumerate([(8.0, 0.3, 1.0), (6.5, -0.4, 1.3), (9.0, 0.0, 0.8), (5.5, 0.6, 1.2)]):
         gnarled_tree("tree_%d" % (i + 1), 100 + i * 7, h, lean, spread)
     for i, (wd, ht) in enumerate([(1.9, 1.4), (1.7, 1.3), (2.0, 1.5)]):
